@@ -8,6 +8,12 @@ X86SIM_VERSION="${X86SIM_VERSION:-0.8.1}"
 IOS_RUNTIME_BUILD="${IOS_RUNTIME_BUILD:-24B8117}"
 SDK_TARBALL="${SDK_TARBALL:?Set SDK_TARBALL to path of exported apple-sdk.tar.gz (from sweetpad sdk export on macOS)}"
 
+if [[ ! -f "$SDK_TARBALL" ]] && [[ "$SDK_TARBALL" == /Users/* || "$SDK_TARBALL" == /Volumes/* ]] && [[ -f "$HOME/apple-sdk.tar.gz" ]]; then
+    echo "Warning: ignoring macOS SDK_TARBALL path (${SDK_TARBALL}); using $HOME/apple-sdk.tar.gz instead." >&2
+    SDK_TARBALL="$HOME/apple-sdk.tar.gz"
+fi
+[[ -f "$SDK_TARBALL" ]] || { echo "Error: SDK tarball not found at SDK_TARBALL=${SDK_TARBALL}" >&2; exit 1; }
+
 WORK="$HOME/lab-tools"
 mkdir -p "$WORK" "$HOME/.local/bin"
 
@@ -49,8 +55,25 @@ echo "=== 3. Install SweetPad SDK (requires ${SDK_TARBALL} and ${SDK_TARBALL}.sh
 sweetpad setup --sdk "$SDK_TARBALL" --install-system-packages --non-interactive --json
 
 echo "=== 4. Install Darling, iOS ${IOS_RUNTIME_BUILD} runtime, XCTest platform, and AOT cache ==="
-sudo "$X86" aot setup install-darling || "$X86" aot setup install-darling
-"$X86" x86sim runtime fetch "$IOS_RUNTIME_BUILD"
+"$X86" x86sim check >/dev/null 2>&1 || true
+APP_DIR="$HOME/.local/share/x86sim/app/${X86SIM_VERSION}"
+if [[ ! -f "${APP_DIR}/DARLING_ID" ]]; then
+    "$X86" aot setup check >/dev/null 2>&1 || true
+fi
+DARLING_ID="$(tr -d '[:space:]' < "${APP_DIR}/DARLING_ID")"
+DARLING_TARGET="/opt/x86sim/darling-${DARLING_ID}/bin/darling"
+if [[ ! -u "$DARLING_TARGET" ]] || [[ ! -u /opt/x86sim/darling/bin/darling ]]; then
+    # GCE Ubuntu images ship without pkexec/polkit; stage Darling as current user, then invoke install-helper.sh via sudo.
+    "$X86" aot setup install-darling || true
+    sudo sh "${APP_DIR}/install-helper.sh" \
+        install "$HOME/.cache/x86sim/darling-stage" "$DARLING_ID"
+fi
+test -u /opt/x86sim/darling/bin/darling
+"$X86" aot setup check >/dev/null 2>&1 || true
+
+if ! compgen -G "$HOME/.local/share/x86sim/runtimes/ios-*-${IOS_RUNTIME_BUILD}-arm64/extracted/Library/Developer/CoreSimulator/Profiles/Runtimes" >/dev/null; then
+    "$X86" x86sim runtime fetch "$IOS_RUNTIME_BUILD"
+fi
 "$X86" x86sim test fetch-platform ios --platform "$HOME/.swiftpm/swift-sdks/darwin.artifactbundle/Developer/Platforms"
 "$X86" aot --jc "$HOME/.cache/x86sim/jc-${IOS_RUNTIME_BUILD}" build
 "$X86" x86sim check || true

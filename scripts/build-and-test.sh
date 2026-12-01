@@ -35,11 +35,49 @@ sweetpad -C "$REPO_DIR" test build \
 
 XCTESTRUN="${DERIVED_DATA_DIR}/Build/Products/${APP_SCHEME}-Debug-iphonesimulator.xctestrun"
 
-if ! "$X86" x86sim --phone "$PHONE_NAME" check >/dev/null 2>&1; then
+sim_ready() {
+    local check_out line
+    check_out="$("$X86" x86sim --phone "$PHONE_NAME" check 2>&1 || true)"
+    while IFS= read -r line; do
+        case "$line" in
+            *"phone ${PHONE_NAME} "*"SpringBoard answers"*) return 0 ;;
+        esac
+    done <<< "$check_out"
+    return 1
+}
+
+if ! sim_ready; then
     "$X86" x86sim device create --model "iPhone 17 Pro" "$PHONE_NAME" 2>/dev/null || true
     "$X86" x86sim gpu "$PHONE_NAME" set "$GPU_MODE"
     "$X86" aot --device "$PHONE_NAME" sim start
-    "$X86" x86sim --phone "$PHONE_NAME" wait home 300
+    "$X86" x86sim --phone "$PHONE_NAME" wait home 300 || true
+fi
+
+WAIT_READY_ATTEMPTS="${WAIT_READY_ATTEMPTS:-30}"
+WAIT_READY_SLEEP="${WAIT_READY_SLEEP:-5}"
+sim_answered=false
+for ((i = 1; i <= WAIT_READY_ATTEMPTS; i++)); do
+    if sim_ready; then
+        sim_answered=true
+        echo "Simulator '${PHONE_NAME}' answered (SpringBoard ready, attempt ${i}/${WAIT_READY_ATTEMPTS})."
+        break
+    fi
+    if [[ "$i" -eq $((WAIT_READY_ATTEMPTS / 2)) ]]; then
+        echo "Simulator '${PHONE_NAME}' not answering after $((i * WAIT_READY_SLEEP))s; restarting simulator once..."
+        "$X86" aot --device "$PHONE_NAME" sim restart >/dev/null 2>&1 || {
+            "$X86" aot --device "$PHONE_NAME" sim stop >/dev/null 2>&1 || true
+            "$X86" aot --device "$PHONE_NAME" sim start
+        }
+        "$X86" x86sim --phone "$PHONE_NAME" wait home 300 || true
+    else
+        sleep "$WAIT_READY_SLEEP"
+    fi
+done
+
+if [[ "$sim_answered" != "true" ]]; then
+    echo "Error: Simulator '${PHONE_NAME}' did not reach 'SpringBoard answers' within $((WAIT_READY_ATTEMPTS * WAIT_READY_SLEEP))s." >&2
+    "$X86" x86sim --phone "$PHONE_NAME" check || true
+    exit 1
 fi
 
 ONLY_ARGS=()
@@ -53,7 +91,7 @@ export MTLVK_LOG=1
 
 "$X86" x86sim --phone "$PHONE_NAME" test \
     --xctestrun "$XCTESTRUN" \
-    "${ONLY_ARGS[@]}" \
+    ${ONLY_ARGS[@]+"${ONLY_ARGS[@]}"} \
     --parallel-testing=NO \
     --default-test-execution-time-allowance 300 \
     --maximum-test-execution-time-allowance 600 \

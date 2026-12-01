@@ -81,4 +81,4 @@ gcloud compute instances delete "$VM_NAME" \
     --project="$PROJECT_ID" \
     --zone="$ZONE" \
     --delete-disks=all \
-    "${QUIET_ARGS[@]}"
+    ${QUIET_ARGS[@]+"${QUIET_ARGS[@]}"}

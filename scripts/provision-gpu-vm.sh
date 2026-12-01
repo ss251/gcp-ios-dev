@@ -16,7 +16,7 @@ DISK_TYPE="${DISK_TYPE:-pd-balanced}"
 DISK_SIZE="${GPU_DISK_SIZE:-150GB}"
 USE_NO_ADDRESS="${USE_NO_ADDRESS:-false}"
 SUBNET="${SUBNET:-default}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 echo "=== Querying Spot capacity advice for ${MACHINE_TYPE} in ${REGION} ==="
 gcloud beta compute advice capacity \
@@ -50,6 +50,8 @@ gcloud compute instances create "$VM_NAME" \
     --no-shielded-secure-boot \
     --shielded-vtpm \
     --shielded-integrity-monitoring \
-    "${NET_ARGS[@]}" \
+    ${NET_ARGS[@]+"${NET_ARGS[@]}"} \
     --metadata-from-file="startup-script=${SCRIPT_DIR}/vm-startup.sh,shutdown-script=${SCRIPT_DIR}/vm-preemption-shutdown.sh" \
     --quiet
+
+bash "${SCRIPT_DIR}/wait-iap-ssh.sh" "$VM_NAME" "$ZONE" "$PROJECT_ID"

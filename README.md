@@ -38,15 +38,17 @@ All scripts live in [scripts/](scripts/) and are parameterized via [scripts/env.
 
 ### Prerequisites
 
-- **Workstation / Mac (once):** Google Cloud CLI (`gcloud`), a GCP project with billing enabled, and Xcode on macOS for the one-time SDK export.
-- **IAM permissions for the operator:** `roles/compute.instanceAdmin.v1`, `roles/iam.serviceAccountUser`, and `roles/iap.tunnelResourceAccessor` (plus billing/project-admin permissions if creating a new project and budget).
+- **Workstation / Mac (once):** Google Cloud CLI (`gcloud`), a GCP project with billing enabled, Xcode on macOS with about **4.2 GB free disk space** for `sweetpad sdk export` (`4.15 GB` observed during export), and macOS `/bin/bash 3.2+` (supported by all workstation scripts in `scripts/`).
+- **IAM permissions — one-time project setup (`scripts/setup-project.sh` on an existing project):** **Service Usage Admin** (`roles/serviceusage.serviceUsageAdmin`), **Service Account Admin** (`roles/iam.serviceAccountAdmin`), **Project IAM Admin** (`roles/resourcemanager.projectIamAdmin`), and **Compute Security Admin** (`roles/compute.securityAdmin`), plus Billing Account Admin / Project Creator if creating a new project and budget guard.
+- **IAM permissions — day-to-day VM operator (create, IAP SSH/SCP, delete):** **Compute Instance Admin (v1)** (`roles/compute.instanceAdmin.v1`), **Service Account User** (`roles/iam.serviceAccountUser`), and **IAP-secured Tunnel User** (`roles/iap.tunnelResourceAccessor`).
 - **GPU quota (GPU VM only):** Verify `GPUS_ALL_REGIONS >= 1` and regional `NVIDIA_L4_GPUS` / `PREEMPTIBLE_NVIDIA_L4_GPUS` in your target region before running `provision-gpu-vm.sh` (`gcloud compute project-info describe --project="$PROJECT_ID"`).
 
 ### 1. Configure Environment & Bootstrap Hardened GCP Project
 
 ```sh
 cp scripts/env.example scripts/.env
-# Edit scripts/.env and set PROJECT_ID (and BILLING_ACCOUNT_ID if creating a new project)
+# Edit scripts/.env and set PROJECT_ID (and BILLING_ACCOUNT_ID if creating a new project).
+# XCODE_APP defaults from `xcode-select -p`; override XCODE_APP or SDK_TARBALL here if needed.
 set -a && source scripts/.env && set +a
 
 bash scripts/setup-project.sh
@@ -54,11 +56,11 @@ bash scripts/setup-project.sh
 
 ### 2. Export the Apple SDK Once on macOS
 
-Install SweetPad on macOS and export the SDK tarball (`apple-sdk.tar.gz` + `.sha256`):
+Install SweetPad on macOS and export the SDK tarball (`apple-sdk.tar.gz` + `.sha256`; requires about **4.2 GB** free disk space at `"$SDK_TARBALL"`):
 
 ```sh
 brew install sweetpad-dev/tap/sweetpad
-sweetpad sdk export --xcode /Applications/Xcode.app --output-file "$HOME/apple-sdk.tar.gz"
+sweetpad sdk export --xcode "$XCODE_APP" --output-file "$SDK_TARBALL"
 ```
 
 *(If your own app uses `.rkassets`, compile it once on macOS via `xcrun realitytool compile` into a `.reality` resource before building on Linux.)*
@@ -75,16 +77,19 @@ bash scripts/provision-cpu-vm.sh
 bash scripts/provision-gpu-vm.sh
 ```
 
-Set `VM_NAME="$CPU_VM_NAME"` and `ZONE="$CPU_ZONE"` (or `GPU_VM_NAME` / `GPU_ZONE`), then copy the SDK archive and repository to the VM over IAP:
+Both scripts wait in a bounded loop (`scripts/wait-iap-ssh.sh`) until IAP SSH answers, so the first `scp` below succeeds cleanly. Set `VM_NAME="$CPU_VM_NAME"` and `ZONE="$CPU_ZONE"` (or `GPU_VM_NAME` / `GPU_ZONE`), then copy your SDK tarball (`"$(basename "$SDK_TARBALL")"` + `.sha256`), scripts (excluding local `scripts/.env`), and sample app to the VM over IAP:
 
 ```sh
-gcloud compute scp "$HOME/apple-sdk.tar.gz" "$HOME/apple-sdk.tar.gz.sha256" \
+gcloud compute scp "$SDK_TARBALL" "${SDK_TARBALL}.sha256" \
   "$VM_NAME":~/ --project="$PROJECT_ID" --zone="$ZONE" --tunnel-through-iap
 
 gcloud compute ssh "$VM_NAME" --project="$PROJECT_ID" --zone="$ZONE" --tunnel-through-iap \
-  --command="mkdir -p ~/gcp-ios-dev"
+  --command="mkdir -p ~/gcp-ios-dev/scripts"
 
-gcloud compute scp --recurse ./scripts ./examples \
+gcloud compute scp ./scripts/*.sh ./scripts/env.example \
+  "$VM_NAME":~/gcp-ios-dev/scripts/ --project="$PROJECT_ID" --zone="$ZONE" --tunnel-through-iap
+
+gcloud compute scp --recurse ./examples \
   "$VM_NAME":~/gcp-ios-dev/ --project="$PROJECT_ID" --zone="$ZONE" --tunnel-through-iap
 ```
 
@@ -104,9 +109,9 @@ bash scripts/setup-gpu-nvidia-vulkan.sh
 sudo reboot
 ```
 
-Reconnect after ~30 seconds and verify `nvidia-smi` and `vulkaninfo --summary` report the NVIDIA L4.
+On your workstation, run `bash scripts/wait-iap-ssh.sh "$GPU_VM_NAME" "$GPU_ZONE"` (~20–30s) before reconnecting, then verify `nvidia-smi` and `vulkaninfo --summary` report the NVIDIA L4.
 
-On **both CPU and GPU VMs**, install SweetPad `0.1.32`, x86Sim `0.8.1`, Darling, iOS `27.2 (24B8117)`, and XCTest platform files:
+On **both CPU and GPU VMs**, install SweetPad `0.1.32`, x86Sim `0.8.1`, Darling (via `install-helper.sh` + `sudo`, no `pkexec` needed), iOS `27.2 (24B8117)`, and XCTest platform files:
 
 ```sh
 cd ~/gcp-ios-dev
