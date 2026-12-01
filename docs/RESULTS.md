@@ -2,7 +2,7 @@
 
 This document records every measured number from two structured evaluation rounds running **Magic Cabinet** (a multi-target SwiftUI + RealityKit 3D + Metal + App Intents + XCUITest iOS app) on Google Cloud Spot Linux VMs versus an Apple Silicon Mac baseline.
 
-> **Note on log citations:** Log paths in parentheses (such as `exp1-c3d/logs/sweetpad-build-run4.log` or `linux-lab/devcube-smoke.log`) identify the exact filenames in the lab's Round 1 (`linux-lab`) and Round 2 (`linux-lab-2`) raw evidence archives. Local workstation prefixes and private identifiers are omitted.
+> **Note on log citations:** Log paths in parentheses (such as `exp1-c3d/logs/sweetpad-build-run4.log` or `linux-lab/mac-smoke.log`) identify the files in the lab's Round 1 (`linux-lab`) and Round 2 (`linux-lab-2`) raw evidence archives. Local workstation prefixes and private identifiers are omitted, and Mac log filenames are normalized to `mac-*.log` for publication.
 
 ---
 
@@ -23,8 +23,8 @@ This document records every measured number from two structured evaluation round
 
 | Operation | Measured Result | Lab Log |
 |---|---|---|
-| **Precompile `.rkassets` (`xcrun realitytool compile`)** | **`8 s`** lock hold (`rc=0`), compiled `.rkassets` -> `.reality` (`17,713 B`) | `devcube-realitytool.log` |
-| **Export Darwin SDK (`sweetpad sdk export`)** | **`1,006,011,377 B`** `.tar.gz` (`109,663` files, `3,833,976,236 B` unpacked, `4,102,276,234 B` free required, `swift 6.4.2`, `swiftBuild 6.4.0`, `buildMachineOSBuild 25G342`) | `devcube-sdk-export.log` |
+| **Precompile `.rkassets` (`xcrun realitytool compile`)** | **`8 s`** lock hold (`rc=0`), compiled `.rkassets` -> `.reality` (`17,713 B`) | `mac-realitytool.log` |
+| **Export Darwin SDK (`sweetpad sdk export`)** | **`1,006,011,377 B`** `.tar.gz` (`109,663` files, `3,833,976,236 B` unpacked, `4,102,276,234 B` free required, `swift 6.4.2`, `swiftBuild 6.4.0`, `buildMachineOSBuild 25G342`) | `mac-sdk-export.log` |
 
 ### Round 1 Setup & Disk Footprint (`e2-standard-8`, `100 GB pd-balanced`)
 
@@ -51,9 +51,9 @@ This document records every measured number from two structured evaluation round
 
 | Machine & Toolchain | Build Target & Configuration | Measured Result | Lab Log |
 |---|---|---|---|
-| **Mac Baseline (`Xcode 27.3`, `COMPILATION_CACHE_ENABLE_CACHING=NO`)** | Clean `arm64` simulator `build` (Magic Cabinet) | **`277.86 s`**, `BUILD SUCCEEDED` | `linux-lab/devcube-app-build.log` |
-| **Mac Baseline (`Xcode 27.3`, `COMPILATION_CACHE_ENABLE_CACHING=NO`)** | `build-for-testing` (external SSD DerivedData) | **`212 s`**, `TEST BUILD SUCCEEDED` | `linux-lab/devcube-build-for-testing.log` |
-| **Mac Baseline (`Xcode 27.3`, `COMPILATION_CACHE_ENABLE_CACHING=NO`)** | `build-for-testing` (internal APFS DerivedData) | **`112 s`**, `TEST BUILD SUCCEEDED` | `linux-lab/devcube-build-for-testing-rerun.log` |
+| **Mac Baseline (`Xcode 27.3`, `COMPILATION_CACHE_ENABLE_CACHING=NO`)** | Clean `arm64` simulator `build` (Magic Cabinet) | **`277.86 s`**, `BUILD SUCCEEDED` | `linux-lab/mac-app-build.log` |
+| **Mac Baseline (`Xcode 27.3`, `COMPILATION_CACHE_ENABLE_CACHING=NO`)** | `build-for-testing` (external SSD DerivedData) | **`212 s`**, `TEST BUILD SUCCEEDED` | `linux-lab/mac-build-for-testing.log` |
+| **Mac Baseline (`Xcode 27.3`, `COMPILATION_CACHE_ENABLE_CACHING=NO`)** | `build-for-testing` (internal APFS DerivedData) | **`112 s`**, `TEST BUILD SUCCEEDED` | `linux-lab/mac-build-for-testing-rerun.log` |
 | **Round 1 `e2-standard-8` (`xtool 2.0.0-beta.2`, Swift `6.4.3`)** | Full `.xcodeproj` (`arm64-apple-ios` cold / `ios-simulator` warm) | **FAIL** (`526.00 s` cold / `19.54 s` warm): `actool` & `xcstringstool` missing | `linux-lab/test3-logs/xtool-build-ios.log`, `xtool-build-sim.log` |
 | **Round 1 `e2-standard-8` (`xtool 2.0.0-beta.2`)** | Isolated pure-Swift render package + `ProbeApp` (`@Observable` + SwiftUI) | Render package Swift compiled **`28.80 s`**; `ProbeApp.app` (`7.4 MB`) linked **`8.32 s`** warm | `linux-lab/test3-logs/xtool-build-render.log`, `xtool-probe-macro-render-2-timing.log` |
 | **Round 2 `c3d-standard-8` (`SweetPad 0.1.32`) Run 1** | Cold clean `.xcodeproj` to Metal gate (`sweetpad setup metal` failed without Apple ID) | **FAIL (`rc=3`)**: `300.01 s` app / `155.49 s` test | `exp1-c3d/logs/sweetpad-build-run1.log` |
@@ -87,7 +87,7 @@ Captured with `X86SIM_VKMTL_DUMP=1 MTLVK_LOG=1` (`exp1-c3d/logs/exp1/walk-step4.
 
 ## 5. Full 13-Test UI Smoke Matrix
 
-Measured against the Mac baseline (`linux-lab/devcube-smoke.log`, `linux-lab/devcube-smoke-results.json`), Round 2 Exp 1 CPU (`exp1-c3d/logs/exp1/uitests/results.json` + `uitests-part2/results.json`), Round 2 Exp 2 GPU Pass A (`exp2-g2/logs/exp2/uitests-default/results.json` + `uitests-default-part2/results.json`), and Round 2 Exp 2 GPU Pass B (`exp2-g2/logs/exp2/uitests-simple/results.json` + `runner.log`):
+Measured against the Mac baseline (`linux-lab/mac-smoke.log`, `linux-lab/mac-smoke-results.json`), Round 2 Exp 1 CPU (`exp1-c3d/logs/exp1/uitests/results.json` + `uitests-part2/results.json`), Round 2 Exp 2 GPU Pass A (`exp2-g2/logs/exp2/uitests-default/results.json` + `uitests-default-part2/results.json`), and Round 2 Exp 2 GPU Pass B (`exp2-g2/logs/exp2/uitests-simple/results.json` + `runner.log`):
 
 | # | Smoke Test Case | Mac Baseline (`Xcode 27.3`, iOS `27.3`) | Round 2 Exp 1 CPU (`c3d`, `llvmpipe`) | Round 2 Exp 2 GPU Pass A (`g2`, PBR Default) | Round 2 Exp 2 GPU Pass B (`g2`, `SimpleMaterial`) | Root Cause of Linux Failure / Difference |
 |---|---|---|---|---|---|---|
