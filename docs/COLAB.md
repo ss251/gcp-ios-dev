@@ -8,9 +8,9 @@
 
 For developers who already hold a **Google AI Ultra** (or Colab Pro / Pro+) subscription, Colab includes a monthly pool of **compute units** and higher-spec GPU runtimes without waiting for GCP GPU quota approval (`GPUS_ALL_REGIONS`):
 
-- **Google AI Ultra allowance:** `2,000` compute units/month (with a 90-day rollover), pooling with any standalone Colab Pro/Pro+ balance ([Google AI plans](https://one.google.com/about/google-ai-plans/), [Colab signup](https://colab.research.google.com/signup); checked 2026-12-01).
-  - *Note:* Google AI Ultra also includes `$100/month` in Google Developer Program / GCP developer credits, which covers our persistent Spot `c3d-standard-8` VM (~$34/mo at 8 hr/day) or ~150–175 L4 hours/month on `g2-standard-8`.
-- **Colab L4 runtime specs vs. T4:** Colab's NVIDIA L4 runtime provides ~12 vCPU, ~53 GB RAM, `22.5 GB` VRAM, and ~236 GB ephemeral local SSD, burning roughly `~3.0–4.8` compute units/hour (~`415–660+` L4 hours/month inside `2,000` CUs). Colab's T4 runtime (~12.7 GB RAM) falls below `x86Sim`'s `16 GB` recommended RAM floor.
+- **Google AI Ultra Colab CCU allowance:** *"Google AI Ultra members get 1,000 or 2,000 CCUs depending on your plan"* ([Google One Help — Google Colab benefits](https://support.google.com/googleone/answer/16286513); checked **2026-12-01**), pooling with any standalone Colab Pro/Pro+ balance ([Colab FAQ](https://research.google.com/colaboratory/faq.html)). Because Google Colab does not publish a fixed per-hour CCU table (consumption scales dynamically by runtime hardware and availability, shown live in the notebook's resource panel), exact L4 hours per monthly CCU grant are not estimated ahead of running a session.
+  - *Google Developer Program GenAI & Cloud credits:* Paid Google AI plans also include monthly Cloud credits—**`$10/user/month`** on Google AI Pro, **`$40/user/month`** on Google AI Ultra 20TB, and **`$100/user/month`** on Google AI Ultra 30TB ([Google Developer Program plans & pricing](https://developers.google.com/program/plans-and-pricing); checked **2026-12-01**). Using Google Cloud's published `us-west4` Spot rates (2026-12-01), `$40/user/month` covers our `~$33.84/mo` Spot `c3d-standard-8` VM (`8 hours a day`, `240 hours a month`, `120 GB pd-balanced` boot disk included) or `~40` L4 Spot compute hours/month on `g2-standard-8` (`$0.5755/hr` compute + `~$16.50/mo` `150 GB pd-balanced` boot disk), while `$100/user/month` covers up to `~145` L4 Spot compute hours/month on `g2-standard-8` (with the `150 GB` boot disk included).
+- **Host RAM note (untested on Colab):** Colab's paid hardware availability and burn rates vary dynamically; we did **not** benchmark a Colab L4 or T4 container in Round 1 or Round 2. Because `x86Sim` recommends `>= 16 GB` host RAM, verify allocated system memory and live CCU burn rate directly inside Colab's Resources panel before testing.
 
 ---
 
@@ -44,7 +44,7 @@ From [Google Colab's Frequently Asked Questions (`#disallowed-activities`)](http
    - **Untested live checks needed:** Installing `libvulkan1 vulkan-tools libxext6`, creating `nvidia_icd.json` pointing to `libGLX_nvidia.so.0`, setting `LD_LIBRARY_PATH=/usr/lib64-nvidia`, and verifying `vulkaninfo` exposes `VK_EXT_external_memory_host` and `VK_KHR_swapchain` for `mtlvk`.
    - **RealityKit PBR caveat still holds:** Even if Colab L4 Vulkan works, `realitykit::fsSurfacePbr` still fails `metal2vulkan`'s `ArgumentBufferTextures` check—only `2D` SwiftUI and `SimpleMaterial` 3D benefit.
 3. **Ephemeral storage:**
-   - Every Colab runtime recycle wipes the ~236 GB local disk, forcing a fresh ~8 GB iOS runtime download and AOT build unless cached as a compressed tarball in Google Cloud Storage or Drive.
+   - Every Colab runtime recycle wipes the container's ephemeral local disk, forcing a fresh ~8 GB iOS runtime download and AOT build unless cached as a compressed tarball in Google Cloud Storage or Drive.
 
 ---
 

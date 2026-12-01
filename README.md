@@ -1,6 +1,6 @@
 # gcp-ios-dev
 
-Reproducible scripts, sample project, and lab benchmarks for building and testing iOS apps on Google Cloud Spot Linux VMs using [SweetPad CLI](https://github.com/sweetpad-dev/sweetpad) and [x86Sim](https://github.com/x86sim/x86sim). It replaces most day-to-day Mac CI and agent simulator runs on a ~$34/mo CPU or ~$155/mo NVIDIA L4 GPU Spot VM while documenting every measured limit honestly.
+Reproducible setup scripts, a sample project, and lab benchmarks for building and testing iOS apps on Google Cloud Spot Linux VMs (`~$34/mo` CPU or `~$155/mo` NVIDIA L4 GPU at `8 hours a day`, `240 hours a month`, boot disk included) using [SweetPad CLI](https://github.com/sweetpad-dev/sweetpad) and [x86Sim](https://github.com/x86sim/x86sim). Measured against Magic Cabinet, it builds the full 37-target app and test targets, boots the simulator, and writes real `.xcresult` result bundles, passing `7` of `13` smoke UI tests on an L4 GPU VM (versus `11` of `13` on a Mac and `5` of `13` on CPU) at `2.9x–5.5x` slower test speeds while RealityKit PBR does not render.
 
 > **Apple Licensing Note:** This repository ships **no Apple software, SDKs, or simulator runtimes**. Exporting Xcode SDKs or downloading Apple simulator runtimes onto non-Apple hardware is governed by [Apple's Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) (and [Apple's Metal Developer Tools for Windows license](https://developer.apple.com/metal/tools/) if compiling `.metal` shaders); users must verify licensing compliance independently.
 
@@ -156,11 +156,11 @@ bash scripts/delete-vm.sh
 
 Google Cloud Spot VM prices fluctuate dynamically (up to once daily) by region and capacity. The table below uses published `us-west4` (Las Vegas) Spot reference rates checked on **2026-12-01** ([Compute Engine Pricing](https://cloud.google.com/compute/all-pricing), [GPUs Pricing](https://cloud.google.com/compute/gpus-pricing)):
 
-| Configuration (`us-west4`) | Published Spot Rate (2026-12-01) | On-Demand Reference | Boot Disk (`pd-balanced`, `~$0.11/GB-mo`) | Measured Lab Session Cost | Est. Monthly (`8 hr/day` = `240 hr/mo`) |
+| Configuration (`us-west4`) | Published Spot Rate (2026-12-01) | On-Demand Reference | Persistent Boot Disk (`pd-balanced`, `~$0.11/GB-mo`, always billed) | Measured Lab Session Cost | Est. Monthly (`8 hours a day`, `240 hours a month`, boot disk included) |
 |---|---|---|---|---|---|
-| **`c3d-standard-8`** (8 vCPU AMD Genoa, 32 GB RAM) | **`~$0.082–$0.0861/hr`** | `~$0.4091/hr` | `120 GB` (`~$13.20/mo`) | **`~$0.35`** (`3.083 hr` incl. disk + IAP) | **`~$33.84/mo`** |
-| **`g2-standard-8`** (8 vCPU, 32 GB RAM, 1x NVIDIA L4) | **`~$0.5755/hr`** | `~$0.9614/hr` | `150 GB` (`~$16.50/mo`) | **`~$2.15–$2.30`** (`3.552 hr` incl. disk + IAP) | **`~$154.74/mo`** *(or `~$87/mo` at `5 hr/day`)* |
-| **`e2-standard-8`** (Round 1 baseline, Broadwell CPU) | **`$0.0416/hr`** | `$0.3019/hr` | `100 GB` (`$11.00/mo`) | **`~$0.35–$0.45`** (`4.40 hr`) | **`~$21.60–$22.20/mo`** |
+| **`c3d-standard-8`** (8 vCPU AMD Genoa, 32 GB RAM) | **`~$0.082–$0.0861/hr`** | `~$0.4091/hr` | `120 GB` (`~$13.20/mo`) | **`~$0.35`** (`3.083 hr` incl. disk + IAP) | **`~$33.84/mo`** *(at `8 hours a day`, `240 hours a month`, `120 GB` boot disk included)* |
+| **`g2-standard-8`** (8 vCPU, 32 GB RAM, 1x NVIDIA L4) | **`~$0.5755/hr`** | `~$0.9614/hr` | `150 GB` (`~$16.50/mo`) | **`~$2.15–$2.30`** (`3.552 hr` incl. disk + IAP) | **`~$154.62/mo`** *(at `8 hours a day`, `240 hours a month`, `150 GB` boot disk included)* |
+| **`e2-standard-8`** (Round 1 baseline, Broadwell CPU) | **`$0.0416/hr`** | `$0.3019/hr` | `100 GB` (`$11.00/mo`) | **`~$0.35–$0.45`** (`4.40 hr`) | **`~$21.60–$22.20/mo`** *(at `8 hours a day`, `240 hours a month`, `100 GB` boot disk included)* |
 
 With idle auto-shutdown (`vm-startup.sh`) powering off after 30 minutes of inactivity, compute drops to `$0/hr` when idle and only persistent disk storage accrues until you run `scripts/delete-vm.sh`. Verify live rates before launching with `gcloud beta compute advice capacity` or the [Google Cloud Pricing Calculator](https://cloud.google.com/products/calculator).
 

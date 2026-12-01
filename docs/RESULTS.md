@@ -114,8 +114,8 @@ Measured against the Mac baseline (`linux-lab/devcube-smoke.log`, `linux-lab/dev
 
 Combined from exact GCP VM audit lifetimes (`instances.insert` to `instances.delete`) and published `us-west4` Spot reference rates checked **2026-12-01** (`c3d-standard-8` `~$0.082–$0.0861/hr` Spot / `~$0.4091/hr` on-demand; `g2-standard-8` `~$0.5755/hr` Spot / `~$0.9614/hr` on-demand; `e2-standard-8` `$0.0416/hr` Spot / `$0.3019/hr` on-demand; `pd-balanced` `~$0.11/GB-month`):
 
-| Lab Session | Machine & Disk | Active Lifetime | Est. Session Total (Compute + Prorated Disk + IAP) | Monthly Estimate (`8 hr/day` = `240 hr/mo`) |
+| Lab Session | Machine & Disk | Active Lifetime | Est. Session Total (Compute + Prorated Disk + IAP) | Monthly Estimate (`8 hours a day`, `240 hours a month`, boot disk included) |
 |---|---|---|---|---|
-| **Round 1 (`e2-standard-8`)** | `100 GB pd-balanced`, `us-west4-a` | `4.40 hr` (`0.443 hr` + `3.956 hr`) | **`~$0.35–$0.45`** | **`~$21.60–$22.20/mo`** |
-| **Round 2 Exp 1 (`c3d-standard-8`)** | `120 GB pd-balanced`, `us-west4-b` | **`3.083 hr`** (`02:23:58Z`–`05:28:56Z`) | **`~$0.35`** | **`~$33.84/mo`** |
-| **Round 2 Exp 2 (`g2-standard-8` + L4)** | `150 GB pd-balanced`, `us-west4-a` | **`3.552 hr`** (`04:06:05Z`–`07:39:13Z`) | **`~$2.15–$2.30`** | **`~$154.74/mo`** *(`~$87/mo` at `5 hr/day`)* |
+| **Round 1 (`e2-standard-8`)** | `100 GB pd-balanced`, `us-west4-a` | `4.40 hr` (`0.443 hr` + `3.956 hr`) | **`~$0.35–$0.45`** | **`~$21.60–$22.20/mo`** *(at `8 hours a day`, `240 hours a month`, `100 GB` boot disk included)* |
+| **Round 2 Exp 1 (`c3d-standard-8`)** | `120 GB pd-balanced`, `us-west4-b` | **`3.083 hr`** (`02:23:58Z`–`05:28:56Z`) | **`~$0.35`** | **`~$33.84/mo`** *(at `8 hours a day`, `240 hours a month`, `120 GB` boot disk included)* |
+| **Round 2 Exp 2 (`g2-standard-8` + L4)** | `150 GB pd-balanced`, `us-west4-a` | **`3.552 hr`** (`04:06:05Z`–`07:39:13Z`) | **`~$2.15–$2.30`** | **`~$154.62/mo`** *(at `8 hours a day`, `240 hours a month`, `150 GB` boot disk included)* |
