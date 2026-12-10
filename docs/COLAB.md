@@ -37,7 +37,7 @@ From [Google Colab's Frequently Asked Questions (`#disallowed-activities`)](http
 
 1. **Container Darling mode (`X86SIM_DARLING_MODE=nonroot`):**
    - Colab runs inside a managed Docker container where `systemd`, `CAP_SYS_ADMIN`, and `overlayfs`-on-overlay are unavailable (`agent-sim` system mode will fail).
-   - `x86Sim v0.8.1` ships `darling-nonroot.sh` (`X86SIM_DARLING_MODE=nonroot` / `DARLING_NONROOT=1`, documented in [`x86sim/docs/RELEASE.md`](https://github.com/x86sim/x86sim/blob/main/docs/RELEASE.md)), which copies the ~690 MB prefix instead of mounting `overlayfs`.
+   - `x86Sim v0.12.6` ships `darling-nonroot.sh` (`X86SIM_DARLING_MODE=nonroot` / `DARLING_NONROOT=1`, documented in [`x86sim/docs/RELEASE.md`](https://github.com/x86sim/x86sim/blob/main/docs/RELEASE.md)), which copies the ~690 MB prefix instead of mounting `overlayfs`.
    - **Untested live checks needed on Colab:** Whether Colab's container seccomp profile permits `darlingserver` + `libarm64jit.so` (`memfd_create`, JIT `mprotect`), and whether `x86sim.AppImage --appimage-extract` works cleanly when `/dev/fuse` is absent.
 2. **Vulkan ICD wiring on Colab L4:**
    - Colab mounts NVIDIA driver libraries under `/usr/lib64-nvidia/` (`libGLX_nvidia.so.0`), but often omits `libvulkan1`, `vulkan-tools`, and `/usr/share/vulkan/icd.d/nvidia_icd.json`.
@@ -70,7 +70,7 @@ vulkaninfo --summary
 
 # 2. Extract x86Sim AppImage without FUSE and test nonroot mode (untested)
 export X86SIM_DARLING_MODE=nonroot
-./x86sim-0.8.1-x86_64.AppImage --appimage-extract
+./x86sim-0.12.6-x86_64.AppImage --appimage-extract
 ./squashfs-root/AppRun x86sim check
 ```
 

@@ -1,19 +1,19 @@
 # Troubleshooting & Linux Fixes
 
-Every blocker hit while bringing up iOS builds, the iOS `27.2` Simulator, NVIDIA Vulkan acceleration, and XCTest/XCUITest on Ubuntu 24.04 GCP VMs—along with the exact verified fix.
+Every blocker hit while bringing up iOS builds, the iOS `27.2` Simulator, NVIDIA Vulkan acceleration, XCTest/XCUITest, and agentic MCP tooling on Ubuntu 24.04 GCP VMs—along with the exact verified fix.
 
 ---
 
 ## 1. `ulimit -n 65536`: `launchd_sim` Crashes on Boot (`SIGABRT`)
 
-- **Symptom:** Booting an `x86Sim 0.8.1` simulator on a fresh Ubuntu 24.04 cloud VM fails in ~53–54 seconds with `simhost: launchd_sim killed by signal 6` and `dserver_rpc_explicit_checkin` errors (`exp1-c3d/logs/exp1/diagnose-boot.log`).
+- **Symptom:** Booting an `x86Sim` simulator on a fresh Ubuntu 24.04 cloud VM fails in ~53–54 seconds with `simhost: launchd_sim killed by signal 6` and `dserver_rpc_explicit_checkin` errors (`exp1-c3d/logs/exp1/diagnose-boot.log`).
 - **Cause:** Minimal GCE Ubuntu cloud images default the soft file-descriptor limit (`RLIMIT_NOFILE`) to `1024`, which `darlingserver` and `launchd_sim` exhaust while spawning simulator daemons.
 - **Fix:** Raise the soft and hard descriptor limit to `65536` before running `x86sim` and persist it across SSH logins:
   ```sh
   ulimit -n 65536
   printf '* soft nofile 65536\n* hard nofile 65536\n' | sudo tee /etc/security/limits.d/99-x86sim.conf
   ```
-  Both [scripts/setup-sweetpad-x86sim.sh](../scripts/setup-sweetpad-x86sim.sh) and [scripts/build-and-test.sh](../scripts/build-and-test.sh) enforce `ulimit -n 65536`.
+  Both [scripts/setup-sweetpad-x86sim.sh](../scripts/setup-sweetpad-x86sim.sh), [scripts/build-and-test.sh](../scripts/build-and-test.sh), and [scripts/setup-agent-mcp.sh](../scripts/setup-agent-mcp.sh) enforce `ulimit -n 65536`.
 
 ---
 
@@ -25,7 +25,7 @@ Every blocker hit while bringing up iOS builds, the iOS `27.2` Simulator, NVIDIA
   ```sh
   sudo ln -sf bash /bin/sh
   ```
-  Both [scripts/setup-gpu-nvidia-vulkan.sh](../scripts/setup-gpu-nvidia-vulkan.sh) and [scripts/setup-sweetpad-x86sim.sh](../scripts/setup-sweetpad-x86sim.sh) apply this automatically. (SweetPad's container documentation also recommends `ln -sf bash /bin/sh`.)
+  Both [scripts/setup-gpu-nvidia-vulkan.sh](../scripts/setup-gpu-nvidia-vulkan.sh) and [scripts/setup-sweetpad-x86sim.sh](../scripts/setup-sweetpad-x86sim.sh) apply this automatically.
 
 ---
 
@@ -41,21 +41,80 @@ Every blocker hit while bringing up iOS builds, the iOS `27.2` Simulator, NVIDIA
 
 ---
 
-## 4. `LM_ENABLE_LINK_GENERATION=NO` for iOS 26/27 App Intents Metadata
+## 4. `x86Sim v0.12.6` AppImage `AppRun` `open` Fallback Trap
 
-- **Symptom:** `sweetpad build` or `sweetpad test build` fails inside `appintentsmetadataprocessor` on newer iOS 26/27 App Intents APIs:
-  - `explicit supportedModes metadata is not supported yet`
-  - `App Intents string/property queries need additional metadata support` (`EntityStringQuery`)
-- **Cause:** `SweetPad CLI 0.1.32`'s App Intents metadata processor supports core intents, enums, entities, and shortcuts, but rejects these newer iOS 26/27 schemas.
-- **Fix:** Pass `LM_ENABLE_LINK_GENERATION=NO` as an `xcodebuild` setting after `--`:
+- **Symptom:** Calling `~/.local/bin/x86sim.AppImage pool up ...` or `x86sim.AppImage test ...` fails with `x86sim open: no page or device "pool"` (or `"test"`).
+- **Cause:** `x86sim.AppImage`'s `AppRun` script dispatches only `open|aot|mcp|dev|serve|x86sim|shell|install-desktop|uninstall-desktop|version` directly and routes every other first argument (`*)`) into `x86sim open "$@"`.
+- **Fix:** Always invoke simulator CLI commands as `x86sim.AppImage x86sim <cmd>` via the wrapper installed by [scripts/setup-sweetpad-x86sim.sh](../scripts/setup-sweetpad-x86sim.sh) at `~/.local/bin/x86sim`:
   ```sh
-  sweetpad test build --project MyApp.xcodeproj --scheme MyApp ... -- LM_ENABLE_LINK_GENERATION=NO
+  #!/usr/bin/env bash
+  exec "$HOME/.local/bin/x86sim.AppImage" x86sim "$@"
   ```
-  This compiles the unmodified Swift source cleanly without registering App Shortcuts metadata on Linux ([scripts/build-and-test.sh](../scripts/build-and-test.sh)).
 
 ---
 
-## 5. Secure Boot Off (`--no-shielded-secure-boot`) for NVIDIA Kernel Modules
+## 5. Zero-`.xip` CoreSimulator Setup via `XcodeSystemResources.pkg`
+
+- **Symptom:** On `x86Sim v0.12.6`, `x86sim check` fails on missing CoreSimulator parts (`SimulatorHID`, `CoreSimulatorBridge`), and `x86sim dev setup sdk` asks for a `10+ GB` `Xcode.xip` (tracked in [#5](https://github.com/ss251/gcp-ios-dev/issues/5)).
+- **Fix:** Copy `XcodeSystemResources.pkg` (`162 MB`) directly from macOS `Xcode.app/Contents/Resources/Packages/XcodeSystemResources.pkg` via [scripts/mac-prep.sh](../scripts/mac-prep.sh), then run:
+  ```sh
+  x86sim ctl xip applesim "$HOME/XcodeSystemResources.pkg"
+  ```
+  [scripts/setup-sweetpad-x86sim.sh](../scripts/setup-sweetpad-x86sim.sh) executes this automatically before `x86sim check` / `aot build` whenever `APPLESIM_PKG` is present—zero Apple ID login and zero `Xcode.xip` download required. (Note: `x86sim xcresulttool` CLI still reports `state: missing` without `.xip`, whereas `x86sim test --result-bundle` writes valid `.xcresult` bundles plus native Linux `results.json` and `junit.xml`.)
+
+---
+
+## 6. `setup-apple-metal-bridge.sh` Failure on `x86Sim v0.12.6` (`runtime-fetch.py` Removed)
+
+- **Symptom:** Running the Round 2 Metal bridge script against `x86Sim v0.12.6` crashed at `FileNotFoundError` because `v0.12.x` consolidated `cli/libexec/arm64/runtime-fetch.py` and `aaextract.py` into the Rust `x86sim` binary. Also, naive payload reads into RAM risk `MemoryError` on large `.aea` payloads.
+- **Fix:** [scripts/setup-apple-metal-bridge.sh](../scripts/setup-apple-metal-bridge.sh) now:
+  1. Checks cached `$DEST/bin/metal` **before** any network call or `x86sim shell` re-exec.
+  2. Queries Apple's `gdmf.apple.com/v2/assets` endpoint directly using system CA certs (with automatic Apple Root CA fallback only on curl error `60`).
+  3. Decrypts `.aea` using `x86sim`'s bundled `ipsw fw aea` and extracts nested `AA01` + `pbzx` streams in bounded `1 MiB` pure-Python slices + `7z`.
+
+---
+
+## 7. Darling `#filePath` Fixtures Resolving to `/home/...` Instead of `/Volumes/SystemRoot/home/...`
+
+- **Symptom:** Swift unit/snapshot tests reading files via `#filePath` (`#filePath` fixtures, `__Snapshots__/`, or source-scanning tests) fail inside Darling with file-not-found errors because Linux `swiftc` embeds `/home/<user>/...` while Darling exposes the Linux root filesystem under `/Volumes/SystemRoot/home/<user>/...`. (In Round 3, this caused `117` missing-path events across `116` failing tests in a partial 695-test run while pure-Swift/FFI suites passed 100%.)
+- **Fix (applied automatically with zero test edits):** [scripts/setup-sweetpad-x86sim.sh](../scripts/setup-sweetpad-x86sim.sh) automatically symlinks missing top-level Linux host directories (such as `/home -> /Volumes/SystemRoot/home`, mirroring `x86sim`'s `dev/macos.rs` `link_roots` helper) inside Darling's root (`/opt/x86sim/darling/libexec/darling`) and any existing simulator prefixes (`~/.cache/x86sim/a64prefix*`). Both `#filePath` fixture lookups and genuine Linux host paths in DWARF, LLVM coverage, `results.json`, and `.xcresult` remain intact without editing test code.
+
+---
+
+## 8. GCE AppArmor `kernel.apparmor_restrict_unprivileged_userns = 1`
+
+- **Symptom:** Rootless `userns` Darling mode fails on GCE Ubuntu 24.04 (`kernel 7.0.0`), and `bwrap` namespace isolation inside `x86sim tool xcodebuild` is blocked without privileges (tracked in [#5](https://github.com/ss251/gcp-ios-dev/issues/5)).
+- **Cause:** GCE Ubuntu 24.04 ships with `kernel.apparmor_restrict_unprivileged_userns = 1` enabled and without `pkexec` / polkit GUI prompts.
+- **Fix:** [scripts/setup-sweetpad-x86sim.sh](../scripts/setup-sweetpad-x86sim.sh) stages Darling as the non-root user and installs the setuid root Darling helper directly via `sudo sh "${APP_DIR}/install-helper.sh" install "$HOME/.cache/x86sim/darling-stage" "$DARLING_ID"`.
+
+---
+
+## 9. `xtool` macOS GUI Hang (`Contents/MacOS/xtool` vs. `Resources/bin/xtool`)
+
+- **Symptom:** Invoking `/Applications/xtool.app/Contents/MacOS/xtool sdk build ...` on macOS hangs waiting as a GUI application.
+- **Fix:** Always invoke `/Applications/xtool.app/Contents/Resources/bin/xtool` with `XTL_CLI=1` exported (never `Contents/MacOS/xtool`). [scripts/mac-prep.sh](../scripts/mac-prep.sh) enforces this automatically and refuses `*/Contents/MacOS/xtool`.
+
+---
+
+## 10. `LM_ENABLE_LINK_GENERATION=NO` for iOS 26/27 App Intents Metadata
+
+- **Symptom:** `sweetpad build` or `sweetpad test build` fails inside `appintentsmetadataprocessor` on newer iOS 26/27 App Intents APIs (e.g., `EntityStringQuery` or unsupported `supportedModes` combinations — note `SweetPad 0.1.36` now runs `appintentsmetadataprocessor` natively on Linux and catches real Xcode 27.3 App Intents bugs such as combining `supportedModes` with `OpenIntent`).
+- **Fix:** Pass `LM_ENABLE_LINK_GENERATION=NO` after `--`:
+  ```sh
+  sweetpad test build --project MyApp.xcodeproj --scheme MyApp ... -- LM_ENABLE_LINK_GENERATION=NO
+  ```
+  [scripts/build-and-test.sh](../scripts/build-and-test.sh) passes this by default (`LM_ENABLE_LINK_GENERATION=NO`).
+
+---
+
+## 11. Agentic UI Inspection: SwiftUI Sheet AX & `tap --after none` + `snapshot --diff`
+
+- **SwiftUI modal sheets / alert popups:** On some SwiftUI sheets and system alerts, `x86sim snapshot` reports `front: com.apple.springboard` with only status-bar elements visible. Run `x86sim snapshot --all --ocr` (`463–942 ms`) to recover every sheet label and button with clickable coordinates, and use `x86sim type "..." --keys` for reliable text entry.
+- **`snapshot --diff` after `tap`:** Default `x86sim tap` waits for screen settle and advances the internal diff baseline automatically, so calling `x86sim snapshot --diff` right after `tap` prints `no change`. Pass `x86sim tap <target> --after none` when you want a subsequent `x86sim snapshot --diff` (`~29 ms`) to show the exact delta.
+
+---
+
+## 12. Secure Boot Off (`--no-shielded-secure-boot`) for NVIDIA Kernel Modules
 
 - **Symptom:** After installing `nvidia-driver-570-open` (which resolves to `580-open` on Ubuntu 24.04) and rebooting a `g2-standard-8` VM, `nvidia-smi` fails and `vulkaninfo` falls back to `llvmpipe` because `nvidia.ko` is not loaded.
 - **Cause:** GCP Shielded VM Secure Boot rejects unsigned DKMS kernel modules (`nvidia-dkms-580-open`) unless you interactively enroll a custom Machine Owner Key (MOK).
@@ -63,7 +122,7 @@ Every blocker hit while bringing up iOS builds, the iOS `27.2` Simulator, NVIDIA
 
 ---
 
-## 6. Do NOT Pass `CODE_SIGNING_ALLOWED=NO` for Apps Using Keychain
+## 13. Do NOT Pass `CODE_SIGNING_ALLOWED=NO` for Apps Using Keychain
 
 - **Symptom:** An app launches and immediately dies with `SIGTRAP` and Keychain error `OSStatus -34018` (`errSecMissingEntitlement`).
 - **Cause:** Passing `CODE_SIGNING_ALLOWED=NO` strips ad-hoc simulator entitlements, leaving binaries without an `application-identifier` entitlement.
@@ -71,29 +130,24 @@ Every blocker hit while bringing up iOS builds, the iOS `27.2` Simulator, NVIDIA
 
 ---
 
-## 7. `.metal` Shader Compilation Without Interactive Apple Login
+## 14. `.metal` Shader Compilation Without Interactive Apple Login
 
 - **Symptom:** `sweetpad setup metal --non-interactive` exits `1` reporting `"There is no Apple session file. Run 'sweetpad auth login --apple-id EMAIL'"`.
-- **Fix:** If your project compiles `.metal` shaders, run the optional [scripts/setup-apple-metal-bridge.sh](../scripts/setup-apple-metal-bridge.sh), which fetches Apple's public `MetalToolchain 27B47` asset from Apple's CDN, builds `libmetalshim.dylib` against the exported `MacOSX.sdk`, and registers a Darling bridge in `~/.cache/sweetpad/metal/installation.json` (`0600`). Review Apple's Metal Developer Tools license independently before use.
+- **Fix:** Run [scripts/setup-apple-metal-bridge.sh](../scripts/setup-apple-metal-bridge.sh), which downloads `MetalToolchain 27B47` from Apple's CDN, builds `libmetalshim.dylib` against `MacOSX.sdk`, and registers `~/.cache/sweetpad/metal/installation.json` (`0600`). Review Apple's Metal Developer Tools license independently before use.
 
 ---
 
-## 8. RealityKit `.rkassets` & `ShaderGraphMaterial` (`fsSurfacePbr`)
+## 15. RealityKit `.rkassets` & `ShaderGraphMaterial` (`ArgumentBufferTextures`)
 
-- **`.rkassets` compile fails on Linux:** `realitytool` is Mac-only. Precompile `.rkassets` once on macOS via `xcrun realitytool compile` into `.reality`, then bundle it as a SwiftPM `.copy(...)` resource.
-- **RealityKit PBR / `ShaderGraphMaterial` draws are invisible:** `x86Sim`'s `metal2vulkan` layer does not yet implement `ArgumentBufferTextures` (`needs NotImplemented` in `realitykit::fsSurfacePbr` and `realitykit::fsSurfaceShadow`) on **either** CPU `llvmpipe` or NVIDIA L4 Vulkan.
-- **Workaround for 3D geometry & hit-testing on GPU:** Switching geometries to `RealityKit.SimpleMaterial` eliminates all failed shader pipelines (`0` failures) and renders full lit 3D scenes on NVIDIA L4 (`g2-standard-8`). Note offscreen RealityKit reveal snapshot capture still failed readiness checks during UI tests even with `SimpleMaterial`.
+- **`.rkassets` compile fails on Linux:** `realitytool` is Mac-only (tracked in [#4](https://github.com/ss251/gcp-ios-dev/issues/4)). Precompile `.rkassets` once on macOS via [scripts/mac-prep.sh](../scripts/mac-prep.sh) (`xcrun realitytool compile`, `~3.3 s`) into `.reality`, cache it in GCS, and include it as a SwiftPM `.copy(...)` resource.
+- **`ShaderGraphMaterial` (`fsSurfacePbr` / `fsSurfaceShadow`) draws are skipped:** `metal2vulkan 0.2.0` (`0d011965f`) does not yet implement `ArgumentBufferTextures` (tracked in [#2](https://github.com/ss251/gcp-ios-dev/issues/2)) on CPU `llvmpipe` or NVIDIA L4. Use the Hybrid Mac Utility Offload architecture: keep compilation, unit tests, and 2D UI walks on the Linux Spot VM, and send only the VM-built `arm64` `.app` bundle to a Mac utility simulator for native Apple-Silicon PBR visual verification when needed.
 
 ---
 
-## 9. Other Useful Fixes
+## 16. Other Useful Fixes
 
 - **Darling `/tmp` `POSIX EACCES` (`Code=513`):** Unlike macOS Simulator, Darling leaves simulator `private/tmp` `0755 root:root`. Tests writing directly to `/tmp/...` fail with permission denied; use `FileManager.default.temporaryDirectory` instead.
-- **macOS `._*` AppleDouble files break install (`IXErrorDomain Code=2`):** When tarring a `.app` on macOS to copy to Linux, always strip resource forks/extended attributes:
-  ```sh
-  COPYFILE_DISABLE=1 tar --no-xattrs -czf MyApp.app.tar.gz MyApp.app
-  ```
-- **Cloud NVMe/PD I/O throttle:** Set `export X86SIM_IO_MAX=0` before `x86sim` runs so desktop I/O throttling does not slow down cloud Persistent Disks ([scripts/build-and-test.sh](../scripts/build-and-test.sh)).
+- **macOS `._*` AppleDouble files break install (`IXErrorDomain Code=2`):** When tarring a `.app` or SDK on macOS for Linux, always strip resource forks and extended attributes (`COPYFILE_DISABLE=1 tar --no-xattrs -czf ...`, handled automatically by [scripts/mac-prep.sh](../scripts/mac-prep.sh)).
+- **Cloud NVMe/PD I/O throttle:** Set `export X86SIM_IO_MAX=0` before `x86sim` runs so desktop I/O throttling does not slow down cloud Persistent Disks ([scripts/build-and-test.sh](../scripts/build-and-test.sh), [scripts/setup-agent-mcp.sh](../scripts/setup-agent-mcp.sh)).
 - **GPU quota on GCP (`GPUS_ALL_REGIONS`):** Fresh projects often have `GPUS_ALL_REGIONS` set to `0` even when regional `NVIDIA_L4_GPUS` shows `1`. Check `gcloud compute project-info describe --project="$PROJECT_ID"` and request `GPUS_ALL_REGIONS >= 1` in Cloud Console Quotas before running `provision-gpu-vm.sh`.
-- **Headless Darling install when `pkexec` is absent:** Minimal GCE Ubuntu 24.04 images lack `pkexec` and GUI polkit agents, causing `x86sim-aot setup install-darling` to abort. [scripts/setup-sweetpad-x86sim.sh](../scripts/setup-sweetpad-x86sim.sh) stages Darling as the non-root user and calls `sudo sh "$HOME/.local/share/x86sim/app/${X86SIM_VERSION}/install-helper.sh" install "$HOME/.cache/x86sim/darling-stage" "$DARLING_ID"` only when `/opt/x86sim/darling/bin/darling` is not yet installed.
-- **Cold-boot `wait home` returns before `SpringBoard` / `openurl` answer:** `x86sim wait home` checks framebuffer brightness (`framecheck.py`), which can pass while `SpringBoard` and `openurl` are still initializing on first boot (causing `no answer in 60 s` / `120 s` during install/launch). [scripts/build-and-test.sh](../scripts/build-and-test.sh) polls `x86sim --phone "$PHONE_NAME" check` in a bounded loop until `SpringBoard answers` appears (with a single `aot sim restart` fallback if stalled).
+- **Cold-boot `wait home` returns before `SpringBoard` / `openurl` answers:** `x86sim wait home` checks framebuffer brightness (`framecheck.py`), which can pass while `SpringBoard` and `openurl` are still initializing on first boot. [scripts/build-and-test.sh](../scripts/build-and-test.sh) polls `x86sim --phone "$PHONE_NAME" check` until `SpringBoard answers` appears (with a single `aot sim restart` fallback if stalled).

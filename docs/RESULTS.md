@@ -1,8 +1,8 @@
-# Measured Lab Results (`linux-lab` & `linux-lab-2`)
+# Measured Lab Results (Rounds 1, 2, & 3)
 
-This document records every measured number from two structured evaluation rounds running **Magic Cabinet** (a multi-target SwiftUI + RealityKit 3D + Metal + App Intents + XCUITest iOS app) on Google Cloud Spot Linux VMs versus an Apple Silicon Mac baseline.
+This document records every measured number from three structured evaluation rounds running a **benchmarked 37-target production SwiftUI + RealityKit iOS app** (multi-target SwiftUI + RealityKit 3D + Metal + App Intents + Rust FFI `.xcframework` + XCUITest) alongside [examples/HelloCloud](../examples/HelloCloud) and SwiftPM targets on Google Cloud Spot Linux VMs versus an Apple Silicon Mac baseline.
 
-> **Note on log citations:** Log paths in parentheses (such as `exp1-c3d/logs/sweetpad-build-run4.log` or `linux-lab/mac-smoke.log`) identify the files in the lab's Round 1 (`linux-lab`) and Round 2 (`linux-lab-2`) raw evidence archives. Local workstation prefixes and private identifiers are omitted, and Mac log filenames are normalized to `mac-*.log` for publication.
+> **Note on log citations:** Log paths in parentheses (such as `exp1-c3d/logs/sweetpad-build-run4.log` or `linux-lab/mac-smoke.log`) identify files in the lab's raw evidence archives. Local workstation prefixes and private identifiers are omitted, and Mac log filenames are normalized to `mac-*.log` for publication.
 
 ---
 
@@ -10,21 +10,27 @@ This document records every measured number from two structured evaluation round
 
 | Host / Profile | Hardware & OS | Toolchain / Simulator Stack | Evaluated Date |
 |---|---|---|---|
-| **Mac Baseline (Apple M2 Max)** | Apple M2 Max, 32 GiB RAM, macOS `25G342` | Xcode `27.3 Beta 2` (`27C5035i`), iOS `27.3` (`24C5049d`) simulator; Xcode `27.2` (`27B52`) used for SDK export | 2026-11-30 to 2026-12-01 |
+| **Mac Baseline (Apple M2 Max)** | Apple M2 Max, 32 GiB RAM, macOS `25G342` | Xcode `27.3 Beta 2` (`27C5035i`), iOS `27.3` (`24C5049d`) simulator; Xcode `27.2` (`27B52`) used for Round 2 SDK export | 2026-11-30 to 2026-12-10 |
 | **Round 1 CPU VM (`e2-standard-8`)** | 8 vCPU Intel Xeon @ `2.20 GHz` (Broadwell, no AVX-512), 31 GiB RAM, `100 GB pd-balanced`, Ubuntu `24.04` (`7.0.0-1018-gcp`), Mesa `llvmpipe` (LLVM `20.1.2`) | `agent-sim` `v0.1.0` -> `main @ 9d07a1c`, `x86Sim 0.5.2` / `0.7.3` (pinned) / `0.8.0` (AOT regressed), Swift `6.4.3`, `xtool 2.0.0-beta.2`, iOS `24B8117` | 2026-11-30 / 2026-12-01 |
 | **Round 2 Exp 1 CPU VM (`c3d-standard-8`)** | 8 vCPU AMD EPYC `9B14` (Genoa, AVX-512), 32 GiB RAM (`31 GB` reported), `120 GB pd-balanced`, Ubuntu `24.04.5 LTS` (`7.0.0-1018-gcp`), Mesa `llvmpipe` `25.2.8` (LLVM `20.1.2`) | `SweetPad CLI 0.1.32` (Swift `6.4.2`, Swift Build `6.4.0`), `x86Sim 0.8.1` (Darling `549fe9ecc427df37`, system mode), iOS `27.2 (24B8117)`, `MetalToolchain 27B47` bridge | 2026-12-01 |
 | **Round 2 Exp 2 GPU VM (`g2-standard-8`)** | 8 vCPU Intel Xeon @ `2.20 GHz` (Cascade Lake), 32 GiB RAM, `1x NVIDIA L4` (`23,034 MiB` VRAM, PCI `10de:27b8`), `150 GB pd-balanced`, Ubuntu `24.04.5 LTS`, `nvidia-driver-580-open` (`580.178.04`, CUDA `13.0`), Vulkan `1.4.312` | `SweetPad CLI 0.1.32`, `x86Sim 0.8.1`, iOS `27.2 (24B8117)`, `MetalToolchain 27B47` bridge | 2026-12-01 |
+| **Round 3 CPU VM (`c3d-standard-8`)** | 8 vCPU AMD EPYC `9B14` (Genoa, AVX-512), 31 GiB RAM, `150 GB pd-balanced`, Ubuntu `24.04.5 LTS` (`7.0.0-1021-gcp`), Mesa `llvmpipe` `25.2.8` / Vulkan `1.4.318` | `SweetPad CLI 0.1.36` (Swift `6.4.2`, Swift Build `6.4.0`), `x86Sim v0.12.6` (`metal2vulkan 0.2.0` `0d011965f`, `x86sim dev/tool/mcp/pool/serve`), optional `xtool 2.0.0-beta.2` (`pre/2.x` `f5c7f053` inspected, Swift `6.4.3`), iOS `27.2 (24B8117)`, `MetalToolchain 27B47` bridge | 2026-12-10 |
 
 ---
 
 ## 2. One-Time Mac Prep & Toolchain Setup Timings
 
-### Mac Prep (Apple M2 Max, Xcode `27.2` `27B52`)
+### Mac Prep (Round 2: Xcode `27.2` `27B52` | Round 3: Xcode `27.3 Beta 2` `27C5035i`, Zero Apple ID / Zero `.xip`)
 
-| Operation | Measured Result | Lab Log |
+| Operation | Measured Result | Notes / Lab Log |
 |---|---|---|
-| **Precompile `.rkassets` (`xcrun realitytool compile`)** | **`8 s`** lock hold (`rc=0`), compiled `.rkassets` -> `.reality` (`17,713 B`) | `mac-realitytool.log` |
-| **Export Darwin SDK (`sweetpad sdk export`)** | **`1,006,011,377 B`** `.tar.gz` (`109,663` files, `3,833,976,236 B` unpacked, `4,102,276,234 B` free required, `swift 6.4.2`, `swiftBuild 6.4.0`, `buildMachineOSBuild 25G342`) | `mac-sdk-export.log` |
+| **Round 2: Precompile `.rkassets` (`xcrun realitytool compile`)** | **`8 s`** lock hold (`rc=0`), `.rkassets` -> `.reality` (`17,713 B`) | `mac-realitytool.log` |
+| **Round 2: Export Darwin SDK (`sweetpad sdk export`)** | **`1,006,011,377 B`** `.tar.gz` (`109,663` files, `3,833,976,236 B` unpacked, `4,102,276,234 B` free required) | `mac-sdk-export.log` |
+| **Round 3: Export `xtool` cross-SDK (`xtool sdk build ... --arch x86_64`)** | **`23.21 s`**, `1.2 GiB` (`82,000+` files) unpacked, **`824 MiB`** (`863,593,696 B`) `.tar.gz`, IAP SCP **`2m 06s`** (`7.0 MB/s`) | Must invoke `xtool.app/Contents/Resources/bin/xtool` (`XTL_CLI=1`); `Contents/MacOS/xtool` hangs as GUI. Stamp: `epoch=6,darwinTools=1.2.0,oam=1.4.1`. |
+| **Round 3: Export SweetPad SDK (`sweetpad sdk export`)** | **`69.99 s`**, `3.6 GiB` (`109,849` files, `3,885,821,763 B`) unpacked, **`972 MiB`** (`1,019,525,253 B`) `.tar.gz`, IAP SCP **`2m 20s`** (`7.5 MB/s`) | Needed for `sweetpad setup --sdk` (`0.1.36`) and `x86sim tool xcodebuild`. |
+| **Round 3: Copy `XcodeSystemResources.pkg` (`Xcode.app`)** | Direct copy, **`162 MB`** | Enables `x86sim ctl xip applesim` (`CoreSimulator 1215.2`, `192` files) on `x86Sim v0.12.6` with **no `.xip`** and **no Apple ID**. |
+| **Round 3: Precompile `.rkassets` -> `.reality` (`xcrun realitytool compile`)** | **`3.31 s`**, `17,713 B` (`17 KB`) | Compiled for `iphonesimulator`, deployment target `26.0`. |
+| **Round 3: Prebuilt Rust FFI `.xcframework`** | **`4.6 MB`** (`4,637 KB`) | Note: macOS-only `ditto` steps in external XCFramework sync scripts do not run natively on Linux. |
 
 ### Round 1 Setup & Disk Footprint (`e2-standard-8`, `100 GB pd-balanced`)
 
@@ -47,24 +53,24 @@ This document records every measured number from two structured evaluation round
 
 ---
 
-## 3. Build Timings (Multi-Target `.xcodeproj`, 37 Targets)
+## 3. Build Timings (37-Target Production App, Round 1 & Round 2)
 
 | Machine & Toolchain | Build Target & Configuration | Measured Result | Lab Log |
 |---|---|---|---|
-| **Mac Baseline (`Xcode 27.3`, `COMPILATION_CACHE_ENABLE_CACHING=NO`)** | Clean `arm64` simulator `build` (Magic Cabinet) | **`277.86 s`**, `BUILD SUCCEEDED` | `linux-lab/mac-app-build.log` |
+| **Mac Baseline (`Xcode 27.3`, `COMPILATION_CACHE_ENABLE_CACHING=NO`)** | Clean `arm64` simulator `build` (37-target production app) | **`277.86 s`**, `BUILD SUCCEEDED` | `linux-lab/mac-app-build.log` |
 | **Mac Baseline (`Xcode 27.3`, `COMPILATION_CACHE_ENABLE_CACHING=NO`)** | `build-for-testing` (external SSD DerivedData) | **`212 s`**, `TEST BUILD SUCCEEDED` | `linux-lab/mac-build-for-testing.log` |
 | **Mac Baseline (`Xcode 27.3`, `COMPILATION_CACHE_ENABLE_CACHING=NO`)** | `build-for-testing` (internal APFS DerivedData) | **`112 s`**, `TEST BUILD SUCCEEDED` | `linux-lab/mac-build-for-testing-rerun.log` |
 | **Round 1 `e2-standard-8` (`xtool 2.0.0-beta.2`, Swift `6.4.3`)** | Full `.xcodeproj` (`arm64-apple-ios` cold / `ios-simulator` warm) | **FAIL** (`526.00 s` cold / `19.54 s` warm): `actool` & `xcstringstool` missing | `linux-lab/test3-logs/xtool-build-ios.log`, `xtool-build-sim.log` |
 | **Round 1 `e2-standard-8` (`xtool 2.0.0-beta.2`)** | Isolated pure-Swift render package + `ProbeApp` (`@Observable` + SwiftUI) | Render package Swift compiled **`28.80 s`**; `ProbeApp.app` (`7.4 MB`) linked **`8.32 s`** warm | `linux-lab/test3-logs/xtool-build-render.log`, `xtool-probe-macro-render-2-timing.log` |
 | **Round 2 `c3d-standard-8` (`SweetPad 0.1.32`) Run 1** | Cold clean `.xcodeproj` to Metal gate (`sweetpad setup metal` failed without Apple ID) | **FAIL (`rc=3`)**: `300.01 s` app / `155.49 s` test | `exp1-c3d/logs/sweetpad-build-run1.log` |
 | **Round 2 `c3d-standard-8` (`SweetPad 0.1.32`) Runs 2–3** | App build hitting iOS 26+ `AppIntents` metadata gaps (`supportedModes`, `EntityStringQuery`) | **FAIL**: `151.69 s` / `162.46 s` | `exp1-c3d/logs/sweetpad-app-build-run2.json`, `exp1-c3d/logs/sweetpad-app-build-run3.json` |
-| **Round 2 `c3d-standard-8` (`SweetPad 0.1.32`) Run 4 (`LM_ENABLE_LINK_GENERATION=NO`)** | Incremental app + unit/UI test runner (`MagicCabinet.app` + unit tests + UI-test runner) | **PASS (`ok: true`)**: **`51.29 s`** (`durationMs: 48169`, `0` err, `20` warn) app; **`57.46 s`** (`durationMs: 55601`, `0` err, `233` warn) tests; **`17.54 s`** (`durationMs: 17535`) ad-hoc re-sign | `exp1-c3d/logs/sweetpad-build-run4.log`, `sweetpad-app-build-run4.json`, `sweetpad-test-build-run4.json`, `sweetpad-test-build-signed.json` |
+| **Round 2 `c3d-standard-8` (`SweetPad 0.1.32`) Run 4 (`LM_ENABLE_LINK_GENERATION=NO`)** | Incremental app + unit/UI test runner (`YourApp.app` + unit tests + UI-test runner) | **PASS (`ok: true`)**: **`51.29 s`** (`durationMs: 48169`, `0` err, `20` warn) app; **`57.46 s`** (`durationMs: 55601`, `0` err, `233` warn) tests; **`17.54 s`** (`durationMs: 17535`) ad-hoc re-sign | `exp1-c3d/logs/sweetpad-build-run4.log`, `sweetpad-app-build-run4.json`, `sweetpad-test-build-run4.json`, `sweetpad-test-build-signed.json` |
 | **Round 2 `g2-standard-8` (`SweetPad 0.1.32`, `LM_ENABLE_LINK_GENERATION=NO`)** | Clean cold `sweetpad test build` (all 37 targets + UI-test runner) | **PASS (`ok: true`)**: **`790.54 s`** wall (`durationMs: 510782` = `8 m 31 s` internal build, `0` err, `257` warn) | `exp2-g2/logs/exp2/sweetpad-setup-build-retry.log`, `exp2-g2/logs/exp2/sweetpad-test-build.json` |
-| **Round 2 `g2-standard-8` (`SweetPad 0.1.32`) Pass B** | Incremental `sweetpad test build` after scratch `SimpleMaterial` change | **PASS (`ok: true`)**: **`33.78 s`** (`durationMs: 29362`, `0` err, `3` warn) | `exp2-g2/logs/exp2/simple/patch-and-build.log` |
+| **Round 2 `g2-standard-8` (`SweetPad 0.1.32`) Diagnostic Pass B** | Incremental `sweetpad test build` after scratch `SimpleMaterial` diagnostic edit | **PASS (`ok: true`)**: **`33.78 s`** (`durationMs: 29362`, `0` err, `3` warn) | `exp2-g2/logs/exp2/simple/patch-and-build.log` |
 
 ---
 
-## 4. Simulator Boot, Install, Launch & 3D Rendering Diagnostics
+## 4. Simulator Boot, Install, Launch & 3D Rendering Diagnostics (Rounds 1 & 2)
 
 | Operation / Diagnostic | Mac Baseline | Round 1 `e2` (`x86Sim 0.5.2` / `0.7.3`) | Round 2 `c3d` (`x86Sim 0.8.1`, `llvmpipe`) | Round 2 `g2` (`x86Sim 0.8.1`, NVIDIA L4) | Lab Log |
 |---|---|---|---|---|---|
@@ -72,36 +78,36 @@ This document records every measured number from two structured evaluation round
 | **Install `.app`** | `130.17 s` (`300 MB` unpacked) | `144.04 s` (`0.5.2`) / `117.89 s` (`0.7.3`) | `121.62 s` (unsigned, `2` AOT chunks failed) / **`69.57 s`** (ad-hoc signed, `201 MB` tier) | **`112.23 s`** (`1741 MB` AOT) | `boot-install-launch.log`, `walk-step1.log`, `default/walk.log` |
 | **App Launch** | Immediate | `3.07 s` launch / `3.52 s` snapshot (`0.7.3`) | `99.75 s` unsigned `SIGTRAP` (`OSStatus -34018`); **`69.67 s`** launch (signed) -> `18.86 s` `Scenes` (`715 ms` snap) | Clean launch | `boot-install-launch.log`, `walk-step1.log`, `walk-step2.log` |
 | **Studio 3D (Default `ShaderGraphMaterial`)** | **`0.69 s`**; full 3D scene | Blank grey 3D canvas; `cb 0xd0e` stalled `273.9 s`, `cb 0xf5b` `>7 min` (`6.16 GB` RSS) | `44.70–64.70 s` settle + **`4` `mtlvk hang` stalls** up to `68.5 s` (`cb 0x12aa`, `cb 0x25d8/d9/da`); **blank grey 3D canvas**, `4` failed `ArgumentBufferTextures` pipelines (`13c1`, `140b`, `1436`, `145a`) | **`0` `mtlvk hang` stalls**, `74.80 s` studio walk, `1070 MiB` VRAM, **still blank grey 3D canvas**, exact same `4` `ArgumentBufferTextures` failures (`5b26`, `5b47`, `5ba3`, `5c01`) | `walk-step3.log`, `walk-step4.log`, `studio3-mtlvk-delta.log`, `default/walk.log` |
-| **Studio 3D (Scratch `SimpleMaterial`)** | N/A | N/A | Not tested on CPU | **`0` failed shaders (`FAILED_COUNT=0`, `FAILED_COUNT_AFTER=0`), `0` hangs, `41%` L4 util (`1,186 MiB` `mtlvk` / `1,210 MiB` total VRAM); full lit 3D scene rendered** | `exp2-g2/logs/exp2/simple/final-shots.log` |
+| **Studio 3D (Round 2 Diagnostic `SimpleMaterial` check)** | N/A | N/A | Not tested on CPU | **`0` failed shaders (`FAILED_COUNT=0`, `FAILED_COUNT_AFTER=0`), `0` hangs, `41%` L4 util (`1,186 MiB` `mtlvk` / `1,210 MiB` total VRAM); full lit 3D scene rendered** | `exp2-g2/logs/exp2/simple/final-shots.log` |
 
-### Exact `metal2vulkan` Shader Refusal Sites (Identical on CPU `llvmpipe` and `NVIDIA L4`)
+### Exact `metal2vulkan` Shader Refusal Sites (Identical on CPU `llvmpipe` and `NVIDIA L4`, Unchanged in `0.2.0`)
 
-Captured with `X86SIM_VKMTL_DUMP=1 MTLVK_LOG=1` (`exp1-c3d/logs/exp1/walk-step4.log`, `exp2-g2/logs/exp2/default/walk.log`):
+Captured with `X86SIM_VKMTL_DUMP=1 MTLVK_LOG=1` (`exp1-c3d/logs/exp1/walk-step4.log`, `exp2-g2/logs/exp2/default/walk.log`, and verified again on `metal2vulkan 0.2.0` `0d011965f` in Round 3 — tracked in [#2](https://github.com/ss251/gcp-ios-dev/issues/2)):
 
-1. `realitykit::vsGeometryModifier` + `realitykit::fsSurfaceShadow` (`30,021 B` vert / `44,807 B` frag) — `unsupported: ArgumentBufferTextures; needs NotImplemented at function realitykit::fsSurfaceShadow, block 27, instruction 264` (`13c1` CPU / `5b26` GPU).
-2. `realitykit::vsGeometryModifier` + `realitykit::fsSurfaceShadow` (`24,677 B` vert / `37,015 B` frag) — `unsupported: ArgumentBufferTextures; needs NotImplemented at function realitykit::fsSurfaceShadow, block 3, instruction 5` (`140b` CPU / `5b47` GPU).
-3. `realitykit::vsGeometryModifier` + `realitykit::fsSurfacePbr` (`24,741 B` vert / `62,468 B` frag) — `unsupported: ArgumentBufferTextures; needs NotImplemented at function realitykit::fsSurfacePbr, block 3, instruction 137` (`1436` CPU / `5ba3` GPU).
-4. `realitykit::vsGeometryModifier` + `realitykit::fsSurfacePbr` (`24,741 B` vert / `99,972 B` frag) — `unsupported: ArgumentBufferTextures; needs NotImplemented at function realitykit::fsSurfacePbr, block 3, instruction 194` (`145a` CPU / `5c01` GPU).
+1. `realitykit::vsGeometryModifier` + `realitykit::fsSurfaceShadow` (`30,021 B` vert / `44,807 B` frag) — `unsupported: ArgumentBufferTextures; needs NotImplemented at function realitykit::fsSurfaceShadow, block 27, instruction 264`.
+2. `realitykit::vsGeometryModifier` + `realitykit::fsSurfaceShadow` (`24,677 B` vert / `37,015 B` frag) — `unsupported: ArgumentBufferTextures; needs NotImplemented at function realitykit::fsSurfaceShadow, block 3, instruction 5`.
+3. `realitykit::vsGeometryModifier` + `realitykit::fsSurfacePbr` (`24,741 B` vert / `62,468 B` frag) — `unsupported: ArgumentBufferTextures; needs NotImplemented at function realitykit::fsSurfacePbr, block 3, instruction 137`.
+4. `realitykit::vsGeometryModifier` + `realitykit::fsSurfacePbr` (`24,741 B` vert / `99,972 B` frag) — `unsupported: ArgumentBufferTextures; needs NotImplemented at function realitykit::fsSurfacePbr, block 3, instruction 194`.
 
 ---
 
-## 5. Full 13-Test UI Smoke Matrix
+## 5. Full 13-Test UI Smoke Matrix (Round 2 Baseline)
 
 Measured against the Mac baseline (`linux-lab/mac-smoke.log`, `linux-lab/mac-smoke-results.json`), Round 2 Exp 1 CPU (`exp1-c3d/logs/exp1/uitests/results.json` + `uitests-part2/results.json`), Round 2 Exp 2 GPU Pass A (`exp2-g2/logs/exp2/uitests-default/results.json` + `uitests-default-part2/results.json`), and Round 2 Exp 2 GPU Pass B (`exp2-g2/logs/exp2/uitests-simple/results.json` + `runner.log`):
 
-| # | Smoke Test Case | Mac Baseline (`Xcode 27.3`, iOS `27.3`) | Round 2 Exp 1 CPU (`c3d`, `llvmpipe`) | Round 2 Exp 2 GPU Pass A (`g2`, PBR Default) | Round 2 Exp 2 GPU Pass B (`g2`, `SimpleMaterial`) | Root Cause of Linux Failure / Difference |
+| # | Smoke Test Case | Mac Baseline (`Xcode 27.3`, iOS `27.3`) | Round 2 Exp 1 CPU (`c3d`, `llvmpipe`) | Round 2 Exp 2 GPU Pass A (`g2`, PBR Default) | Round 2 Exp 2 GPU Pass B (`g2`, `SimpleMaterial` diagnostic) | Root Cause of Linux Failure / Difference |
 |---|---|---|---|---|---|---|
-| 1 | Cabinet edits & undo restore | **Pass** `88.022 s` | **Fail** `55.328 s` (`0.63x`) | **Fail** `60.615 s` (`0.69x`) | **Fail** `63.183 s` (`0.72x`) | Test line 78 asserts `"12 cabinets"` seeded snapshot; live catalog API returned **14 cabinets**. |
-| 2 | First tap on 3D cabinet offers edits | **Pass** `27.972 s` | **Fail** `77.981 s` (`2.79x`) | **Fail** `78.058 s` (`2.79x`) | **Fail** `74.307 s` (`2.66x`) | XCTest tapped cabinet element immediately when count badge appeared, before async 3D `SimpleMaterial` scene finished presenting. |
+| 1 | 3D item edits & undo restore | **Pass** `88.022 s` | **Fail** `55.328 s` (`0.63x`) | **Fail** `60.615 s` (`0.69x`) | **Fail** `63.183 s` (`0.72x`) | Test asserted `12` seeded items; live catalog API returned `14` items. |
+| 2 | First tap on 3D object offers edits | **Pass** `27.972 s` | **Fail** `77.981 s` (`2.79x`) | **Fail** `78.058 s` (`2.79x`) | **Fail** `74.307 s` (`2.66x`) | XCTest tapped 3D element immediately when count badge appeared, before async 3D scene finished presenting. |
 | 3 | Guest estimate breakdown (no price) | **Pass** `68.806 s` | **Pass** `475.593 s` (`6.91x`) | **Pass** `355.510 s` (`5.17x`) | **Pass** `269.535 s` (**`3.92x`**) | True parity. |
 | 4 | Signed-in estimate total | **Pass** `85.014 s` | **Pass** `697.009 s` (`8.20x`) | **Pass** `482.940 s` (`5.68x`) | **Pass** `357.775 s` (**`4.21x`**) | True parity. |
-| 5 | Share picture keeps actions readable | **Pass** `65.649 s` | **Fail** `95.233 s` (`1.45x`) | **Fail** `90.991 s` (`1.39x`) | **Fail** `89.762 s` (`1.37x`) | Offscreen RealityKit reveal capture stayed on `"Still drawing your kitchen"` / `"Try again"` instead of exposing `"Share kitchen photo"`. |
+| 5 | Share picture keeps actions readable | **Pass** `65.649 s` | **Fail** `95.233 s` (`1.45x`) | **Fail** `90.991 s` (`1.39x`) | **Fail** `89.762 s` (`1.37x`) | Offscreen RealityKit reveal capture stayed on loading/retry state instead of exposing share action. |
 | 6 | First-minute onboarding relaunch flow | **Fail** `25.965 s` (`line 203`) | **Fail** `30.648 s` (`1.18x`) | **Fail** `32.501 s` (`1.25x`) | **Fail** `32.776 s` (`1.26x`) | Baseline match: fails identically at line 203 on both Mac and Linux. |
 | 7 | Multi-project persistence across opens | **Pass** `25.700 s` | **Pass** `102.899 s` (`4.00x`) | **Pass** `127.699 s` (`4.97x`) | **Pass** `121.605 s` (`4.73x`) | True parity. |
-| 8 | Summary and tools sheet navigation | **Pass** `169.415 s` | **Fail** `1586.877 s` (`9.37x`) | **Pass** `1559.256 s` (`9.20x`) | **Pass** `929.507 s` (**`5.49x`**) | Unblocked by L4 GPU (`Pass A`) and sped up `40%` by `SimpleMaterial` (`Pass B`); CPU stalled before room measurements element. |
+| 8 | Summary and tools sheet navigation | **Pass** `169.415 s` | **Fail** `1586.877 s` (`9.37x`) | **Pass** `1559.256 s` (`9.20x`) | **Pass** `929.507 s` (**`5.49x`**) | Unblocked by L4 GPU (`Pass A`); CPU stalled before room measurements element. |
 | 9 | 3D hit-test visible band occlusion gate | **Pass** `13.915 s` | **Pass** `50.135 s` (`3.60x`) | **Pass** `51.902 s` (`3.73x`) | **Pass** `51.988 s` (`3.74x`) | True parity. |
-| 10 | Floor-plan placement commit / rejection | **Pass** `206.664 s` | **Fail** `743.407 s` (`p2`; `p1` timed out `3600s`) | **Pass** `1023.105 s` (`p2`; `p1` timed out `3600s`) | **Pass** `778.047 s` (**`3.76x`**, single run) | Unblocked by L4 GPU; `SimpleMaterial` trimmed `245 s` so all 13 tests finished in one run below `3600 s`. |
-| 11 | Export to Files journey | **Fail** `59.485 s` (`line 664`) | **Fail** `63.293 s` (`line 656`) | **Fail** `64.106 s` (`line 656`) | **Fail** `63.318 s` (`line 656`) | Linux failed earlier at `line 656: RealityKit reveal image was not ready`; Mac failed at PDF `Save` picker (`line 664`). |
+| 10 | Floor-plan placement commit / rejection | **Pass** `206.664 s` | **Fail** `743.407 s` (`p2`; `p1` timed out `3600s`) | **Pass** `1023.105 s` (`p2`; `p1` timed out `3600s`) | **Pass** `778.047 s` (**`3.76x`**, single run) | Unblocked by L4 GPU; diagnostic pass trimmed `245 s` so all 13 tests finished in one run below `3600 s`. |
+| 11 | Export to Files journey | **Fail** `59.485 s` (`line 664`) | **Fail** `63.293 s` (`line 656`) | **Fail** `64.106 s` (`line 656`) | **Fail** `63.318 s` (`line 656`) | Linux failed earlier at `line 656` (offscreen reveal image not ready); Mac failed at PDF `Save` picker (`line 664`). |
 | 12 | Room resize gesture isolation | **Pass** `24.292 s` | **Pass** `80.294 s` (`3.31x`) | **Pass** `71.239 s` (`2.93x`) | **Pass** `69.580 s` (**`2.86x`**) | True parity (fastest ratio to Mac). |
 | 13 | USDZ share & Quick Look sheet | **Pass** `49.343 s` | **Fail** `3.160 s` (`0.06x`) | **Fail** `0.430 s` (`0.01x`) | **Fail** `0.375 s` (`0.01x`) | Test hardcoded `/tmp/...`; Darling `private/tmp` is `0755 root:root` -> `NSCocoaErrorDomain Code=513` (`POSIX EACCES`). |
 | **Total** | **13-Test Suite** | **11 Pass, 2 Fail**<br>`910.243 s` (`15 m 10 s`) | **5 Pass, 8 Fail**<br>`4,061.857 s` sum (`4,692.57 s` wall) | **7 Pass, 6 Fail**<br>`3,998.352 s` sum (`5,065.69 s` wall) | **7 Pass, 6 Fail**<br>**`2,901.758 s`** sum (**`3,069.59 s` wall**, single run) | **Passing-test ratio range (`g2` Pass B vs Mac):** **`2.86x–5.49x`** (`3.13x` aggregate passing-test sum). |
@@ -110,12 +116,55 @@ Measured against the Mac baseline (`linux-lab/mac-smoke.log`, `linux-lab/mac-smo
 
 ---
 
-## 6. Spot Lab Costs (`us-west4`, 2026-12-01 Estimates)
+## 6. Round 3 (2026-12-10): `SweetPad 0.1.36` + `x86Sim v0.12.6` + `xtool 2.0.0-beta.2` + Agentic MCP/Pool
 
-Combined from exact GCP VM audit lifetimes (`instances.insert` to `instances.delete`) and published `us-west4` Spot reference rates checked **2026-12-01** (`c3d-standard-8` `~$0.082–$0.0861/hr` Spot / `~$0.4091/hr` on-demand; `g2-standard-8` `~$0.5755/hr` Spot / `~$0.9614/hr` on-demand; `e2-standard-8` `$0.0416/hr` Spot / `$0.3019/hr` on-demand; `pd-balanced` `~$0.11/GB-month`):
+Evaluated on a fresh `c3d-standard-8` Spot VM (`us-west4-b`, `150 GB pd-balanced`, Ubuntu `24.04.5 LTS`, kernel `7.0.0-1021-gcp`, Mesa `llvmpipe 25.2.8` / Vulkan `1.4.318`, IAP SSH ready in `46 s` over 3 attempts) with **zero Apple ID login** and **zero `Xcode.xip` download**.
+
+### 6.1 Round 3 Setup, Boot & Toolchain Integration
+
+- `x86sim ctl xip applesim XcodeSystemResources.pkg`: extracted `CoreSimulator 1215.2` (`192` files) -> `x86sim check` reported `ready: a phone can boot here` without `.xip`.
+- `x86sim runtime fetch 24B8117`: **`325.16 s`** (`7936M` downloaded in `22 s` @ `350 MB/s`).
+- `x86sim aot --jc ~/.cache/x86sim/jc-24B8117 build`: **`36.60 s`** (`1743 MB`, `115` of `598` chunks).
+- `iPhone 17 Pro` (iOS `27.2`, `llvmpipe`) boot: **`160.46 s`** cold `wait_home` (`168.54 s` SpringBoard) / **`38.28 s`** warm `wait_home` (`45.10 s` SpringBoard), vs **`112.29 s`** in Round 2 (`x86Sim 0.8.1`).
+- `x86sim dev setup swift-frontend`: installed `swift-6.4.3-RELEASE x86sim1`; `x86sim dev setup swiftbuild` installed `sweetpad 0.1.29` in **`4.54 s`**. Note: `x86sim dev setup sdk` still requires `--xip` (tracked in [#5](https://github.com/ss251/gcp-ios-dev/issues/5)), whereas `sweetpad setup --sdk` + `x86sim ctl xip applesim` works with zero `.xip`.
+- `scripts/setup-apple-metal-bridge.sh` broke on stock `x86Sim v0.12.6` because `v0.12.x` removed `cli/libexec/arm64/runtime-fetch.py` and `aaextract.py`; replacing them with direct gdmf lookup + `ipsw fw aea` + streaming `AA01`+`pbzx`+`7z` extraction installed `MetalToolchain 27B47` cleanly and compiled `default.metallib`.
+
+### 6.2 Track A (`xtool 2.0.0-beta.2`) vs Track B (`SweetPad 0.1.36` / `x86sim tool xcodebuild`)
+
+| Workload / Command | Cold | Warm / Incr. | Result | Notes & Artifact Highlights |
+|---|---:|---:|---|---|
+| **Track A: `HelloXtool` (SwiftPM SwiftUI, `xtool 2.0.0-beta.2`)** | **`8.30 s`** | **`1.95 s`** | **PASS** | `100K` binary, launched & rendered identically on `x86Sim v0.12.6` (`@e3 image "Globe"`, `@e4 text "Hello, world!"`). |
+| **Track A: `DemoXcode.xcodeproj` (asset-less `.xcodeproj`)** | **`9.15 s`** | **`2.14 s`** | **PASS** | `153K` binary + bundled resource, launched on `x86Sim v0.12.6`. |
+| **Track A: `HelloCloud.xcodeproj` (`xtool 2.0.0-beta.2`)** | **`0.84 s`** | **`0.83 s`** | **FAIL** | Halted in SwiftBuild planning: missing `actool` ([#3](https://github.com/ss251/gcp-ios-dev/issues/3)). |
+| **Track A: 37-target production app (`xtool 2.0.0-beta.2` & `pre/2.x` `f5c7f053`)** | **`239.47 s`** | — | **FAIL** | Resolved SPM dependencies & PIF conversion, then halted on missing `actool` + `xcstringstool` ([#3](https://github.com/ss251/gcp-ios-dev/issues/3)). |
+| **Track B: `HelloCloud` (`SweetPad 0.1.36`)** | **`50.21 s`** (`50,095 ms`) | **`1.05 s`** (`935 ms`) | **PASS** | `0` errors, `0` warnings; SwiftUI edit rebuild: **`4.35 s`** (`4,084 ms`). |
+| **Track B: `HelloCloud` (`x86sim tool xcodebuild`)** | **`51.39 s`** | **`0.99 s`** | **PASS** | `** TEST BUILD SUCCEEDED **`; SwiftUI edit rebuild: **`3.93 s`**. |
+| **Track B: `HelloCloud` tests (`x86sim test`)** | **`76.26 s`** (`76.84 s` wall) | — | **2/2 PASS** | Unit test (`0.013 s`) + UI test (`15.032 s`); wrote `.xcresult`, `results.json`, `junit.xml`. |
+| **Track B: 37-target production app unmodified (`SweetPad 0.1.36`)** | **`125.80 s`** | — | **FAIL** | Failed solely on `type 'Bundle' has no member 'module'` (`.rkassets` ignored on Linux; [#4](https://github.com/ss251/gcp-ios-dev/issues/4)). |
+| **Track B: + `.reality`, NO `LM_ENABLE_LINK_GENERATION=NO` (`SweetPad 0.1.36`)** | **`254.20 s`** | — | **FAIL** | Linked `165 MB` `.app`, then native Linux `appintentsmetadataprocessor` caught a genuine Xcode 27.3 App Intents bug (`ExampleOpenIntent` combining `supportedModes` with `OpenIntent`). |
+| **Track B: + `.reality` + `LM_ENABLE_LINK_GENERATION=NO` (`SweetPad 0.1.36`)** | **`92.15 s`** (`95.27 s` real; incr. over linked tree) | **`14.02 s`** (`14,015 ms`, `16.83 s` real) | **PASS** | **`0` errors** (`1,450` warnings cold / `1` warm). Built app (`Assets.car`, `default.metallib`, `Localizable.strings`, `.reality`, `LinkKit.framework`), unit tests, UI-test runner, and `.xctestrun` (vs Round 2 `126.29 s`). |
+
+### 6.3 Round 3 Unit, UI, Rendering, & Agentic MCP/Pool Benchmarks
+
+- **Production app install & 3D render (`x86Sim v0.12.6`, `metal2vulkan 0.2.0` `0d011965f`):** Installed (`64.02 s`, AOT `1739 MB`) and launched (`6.15 s`). RealityKit PBR room surfaces, IBL lighting, shadows, Liquid Glass frosted controls, and post-processing rendered on CPU `llvmpipe` (with `6.4 s` / `13.7 s` software-rasterization stalls), while `ShaderGraphMaterial` shaders remained skipped on `ArgumentBufferTextures` ([#2](https://github.com/ss251/gcp-ios-dev/issues/2)).
+- **Production unit tests (`x86Sim v0.12.6`):**
+  - Partial full-suite run (`~11 min`): **`695` test executions across `87` suites (`524 passed`, `116 failed`, `5 skipped`)**. Nearly every failure (`110` missing JSON fixtures, `3` missing snapshot PNGs, `4` source-scan checks) came from compile-time `#filePath` resolving to `/home/...` instead of Darling's `/Volumes/SystemRoot/home/...` — resolved cleanly by symlinking missing top-level host paths (`/home -> /Volumes/SystemRoot/home`, mirroring `x86sim`'s `dev/macos.rs` `link_roots` helper) inside Darling's root in [scripts/setup-sweetpad-x86sim.sh](../scripts/setup-sweetpad-x86sim.sh), keeping genuine Linux paths intact in DWARF, coverage, `results.json`, and `.xcresult`.
+  - Targeted 4-suite verification (`47` tests): **`43 passed, 4 failed`** in **`95.265 s`** (`97.74 s` real); pure-Swift & Rust FFI suites passed **`100%`** (`16/16`, `12/12`, `10/10`, plus `5/9` in the mixed FFI/fixture suite where the `4` failures were `#filePath` lookups).
+- **Production UI smoke runs:** Two 2D layout XCUITests **passed** (`96.857 s` and `104.194 s` in a `208.3 s` / `266.5 s` session); one 3D interactive tap XCUITest failed (`68.130 s`) because the isolated VM could not reach the external catalog API endpoint.
+- **Track C — End-to-End Agentic Loop, MCP & Ephemeral Pool (`c3d-standard-8`):**
+  - **Edit-build-inspect-act loop:** `HelloCloud` SwiftUI edit -> incremental rebuild (`3.93 s` `x86sim tool xcodebuild`, `4.084 s` / `4.35 s` real `SweetPad 0.1.36`) -> `install` (`13.07 s`) -> `launch` -> `snapshot --compact` (`rev` hash update + stable `@e*` refs) -> `tap --after none` -> `snapshot --diff` (**`29 ms`**) -> `ax-audit` (**`690 ms`**, caught real WCAG contrast warnings `2.96:1` and `3.41:1`) -> `--marks` overlay screenshot. On SwiftUI modal sheets/alerts where AX reported `front: com.apple.springboard`, `snapshot --all --ocr` read sheet controls with coordinates in **`463–942 ms`**.
+  - **MCP servers:** `x86sim mcp` (stdio JSON-RPC) exposed **`125` live tools** (`phones_list`, `pool_status`, `phone_take`, `phone_park`, `phone_release`, `snapshot`, `tap`, `fill`, `drag`, `set_value`, `batch`, `expect`, `ax_audit`, `xctest_run`, `dev_status`, `dev_build`, `dev_test`, `dev_ship`, `net_capture`, `net_mock`, `debug_start`, `profile_start`, etc.). `x86sim serve` (`127.0.0.1:7380`) + `x86sim serve link --agent --devices` exposed **`80` scoped device-only tools** over Streamable HTTP (`/mcp`, `Mcp-Session-Id` + expiring Bearer auth, rejecting unauthenticated/invalid requests `400`/`401`).
+  - **Simulator pool (`x86sim pool up 1 --model 'iPhone 17 Pro' --preset lean`):** **`211.79 s`** total (template create + cold boot, full clone in **`1.2 s`** on GCE ext4), **`3,328–4,063 MB`** (`~3.3–4.1 GiB`) live RAM/device -> **4–6 concurrent booted iPhones** on one `31 GiB` `c3d-standard-8` Spot VM without KSM. `pool take --ttl 120 --reset apps` / `pool release` / `pool down --delete` verified cleanly.
+
+---
+
+## 7. Spot Lab Costs (`us-west4`)
+
+Combined from exact GCP VM audit lifetimes (`instances.insert` to `instances.delete` / `stop`) and published `us-west4` Spot reference rates (`c3d-standard-8` `~$0.082–$0.0861/hr` Spot / `~$0.4091/hr` on-demand; `g2-standard-8` `~$0.5755/hr` Spot / `~$0.9614/hr` on-demand; `e2-standard-8` `$0.0416/hr` Spot / `$0.3019/hr` on-demand; `pd-balanced` `~$0.11/GB-month`):
 
 | Lab Session | Machine & Disk | Active Lifetime | Est. Session Total (Compute + Prorated Disk + IAP) | Monthly Estimate (`8 hours a day`, `240 hours a month`, boot disk included) |
 |---|---|---|---|---|
 | **Round 1 (`e2-standard-8`)** | `100 GB pd-balanced`, `us-west4-a` | `4.40 hr` (`0.443 hr` + `3.956 hr`) | **`~$0.35–$0.45`** | **`~$21.60–$22.20/mo`** *(at `8 hours a day`, `240 hours a month`, `100 GB` boot disk included)* |
 | **Round 2 Exp 1 (`c3d-standard-8`)** | `120 GB pd-balanced`, `us-west4-b` | **`3.083 hr`** (`02:23:58Z`–`05:28:56Z`) | **`~$0.35`** | **`~$33.84/mo`** *(at `8 hours a day`, `240 hours a month`, `120 GB` boot disk included)* |
 | **Round 2 Exp 2 (`g2-standard-8` + L4)** | `150 GB pd-balanced`, `us-west4-a` | **`3.552 hr`** (`04:06:05Z`–`07:39:13Z`) | **`~$2.15–$2.30`** | **`~$154.62/mo`** *(at `8 hours a day`, `240 hours a month`, `150 GB` boot disk included)* |
+| **Round 3 (`c3d-standard-8`)** | `150 GB pd-balanced`, `us-west4-b` | **`1.608 hr`** (`12:14:28Z`–`13:50:58Z`) | **`~$0.18`** (`~$0.14` compute + `~$0.04` disk/IAP) | **`~$37.16/mo`** *(at `8 hours a day`, `240 hours a month`, `150 GB` boot disk included; `$0/hr` compute when stopped, `~$16.50/mo` warm disk)* |
