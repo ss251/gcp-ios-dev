@@ -33,12 +33,16 @@ grep -q 'ios-lane-beta' <<<"$out" || fail "second lane not independent"
 grep -q 'ios-lane-alpha' <<<"$out" && fail "lanes share a VM"
 pass "two lanes get two VMs"
 
-"$LANE" down alpha 2>&1 | grep -q 'instances stop ios-lane-alpha' || fail "down does not stop"
-"$LANE" down alpha --delete 2>&1 | grep -q 'delete ios-lane-alpha.*--delete-disks=all' || fail "down --delete does not delete disks"
-pass "down stops, down --delete deletes"
+"$LANE" down alpha 2>&1 | grep -q 'delete ios-lane-alpha.*--delete-disks=all' || fail "down does not delete the VM and its disks by default"
+"$LANE" down alpha --keep 2>&1 | grep -q 'instances stop ios-lane-alpha' || fail "down --keep does not stop"
+"$LANE" down alpha --keep 2>&1 | grep -q 'instances delete' && fail "down --keep deleted the VM"
+pass "down deletes by default, down --keep only stops"
 
 if "$LANE" up 'Bad_Lane' main >/dev/null 2>&1; then fail "invalid lane name accepted"; fi
 if "$LANE" up alpha no-such-branch >/dev/null 2>&1; then fail "missing branch accepted"; fi
+out="$("$LANE" image 2>&1)"
+grep -q 'machine-images create ios-lab-toolchain-' <<<"$out" || fail "image does not create a machine image"
+grep -q 'delete machine images ios-lab-toolchain-\* except' <<<"$out" || fail "image does not prune older images"
 if "$LANE" down alpha --bogus >/dev/null 2>&1; then fail "bogus down option accepted"; fi
 pass "invalid lane, missing branch and bad option are refused"
 

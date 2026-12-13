@@ -168,3 +168,41 @@ Combined from exact GCP VM audit lifetimes (`instances.insert` to `instances.del
 | **Round 2 Exp 1 (`c3d-standard-8`)** | `120 GB pd-balanced`, `us-west4-b` | **`3.083 hr`** (`02:23:58Z`–`05:28:56Z`) | **`~$0.35`** | **`~$33.84/mo`** *(at `8 hours a day`, `240 hours a month`, `120 GB` boot disk included)* |
 | **Round 2 Exp 2 (`g2-standard-8` + L4)** | `150 GB pd-balanced`, `us-west4-a` | **`3.552 hr`** (`04:06:05Z`–`07:39:13Z`) | **`~$2.15–$2.30`** | **`~$154.62/mo`** *(at `8 hours a day`, `240 hours a month`, `150 GB` boot disk included)* |
 | **Round 3 (`c3d-standard-8`)** | `150 GB pd-balanced`, `us-west4-b` | **`1.608 hr`** (`12:14:28Z`–`13:50:58Z`) | **`~$0.18`** (`~$0.14` compute + `~$0.04` disk/IAP) | **`~$37.16/mo`** *(at `8 hours a day`, `240 hours a month`, `150 GB` boot disk included; `$0/hr` compute when stopped, `~$16.50/mo` warm disk)* |
+
+---
+
+## 8. Round 4 (2026-12-13/14): lanes from a machine image, `magic-cabinet-ios` `main` at `98a0a5a6`
+
+Run from a Linux control host (no Mac) with `scripts/lane.sh`: `c3d-standard-8` Spot VMs in `us-west4-a/b` cloned from a `59.6 GB` machine image of the warm toolchain (`x86Sim 0.12.9`, `SweetPad 0.1.36`, iOS `27.2`, AOT cache current, precompiled `.reality`). Numbers below come from each lane's `out/timings.txt` and `results.json`.
+
+| Step | Result |
+|---|---|
+| Machine image from the stopped warm VM | `~5 min`, `59.6 GB` stored, `$0` compute |
+| `up` (create from image, IAP SSH, sync branch) | `~5 min` |
+| App + test targets, cold DerivedData (SweetPad `0.1.36`) | `271 s` (warm single lane), `407 s` / `414 s` (two fresh lanes building at once) |
+| Walk: `-mc-api-dev -mc-seed-kitchen -mc-exact-finish 21stcn:BA` | Barley L-shape, `15 cabinets`, 3D settled at `180 s` (`~70 s` app install, cold USDZ load); the gate needs both a non-blank canvas and a `<n> cabinets` summary |
+| Unit suite, one session (`1375` tests) | `566` passed, `4` failed, `804` not reached when the `x86sim` session hit its `1800 s` cap |
+
+Build blockers found on this app and their fixes (no app code changed): `librsvg2-bin` for Stripe SVG assets (`actool` shim), the SweetPad backend because `x86sim tool xcodebuild` does not wire the Metal bridge for `LiquidShaders.metal`, the untracked `McEngineFFI.xcframework` (it has an `ios-arm64-simulator` slice, which is all `x86Sim` needs), and the precompiled `.reality` overlay. Unit failures: `PlanImportRuntimeTests` / `PlanImportEvidenceDumpTests` hit their `180 s` / `300 s` limits (OCR), `StudioShareExperienceTests` failed an offscreen colour-count check, `FinishFidelityTests` missed a `5.5` colour tolerance (`5.61`).
+
+### 8.1 UI smoke matrix on CPU, `x86Sim 0.12.9` (12 of 13 run; the guest-estimate test id did not match)
+
+| # | Test | Mac baseline | Round 4 CPU | Failure |
+|---|---|---|---|---|
+| 1, 2 | CabinetEditUITests (`2`) | Pass `88.0 s`, `28.0 s` | Fail `64.3 s`, `64.4 s` | `30 s` wait for the `<n> cabinets` summary (`CabinetEditUITests.swift:22`); the catalogue had not loaded |
+| 4 | EstimateUITests signed-in total | Pass `85.0 s` | Fail `60.4 s` | same wait, `EstimateUITests.swift:46` |
+| 5 | EstimateUITests share picture | Pass `65.6 s` | Fail `74.4 s` | same wait, line `235` |
+| 6 | FirstMinuteUITests | Fail `26.0 s` (line `203`) | Fail `36.3 s` | `XCTAssertTrue` at line `297` |
+| 7 | KeptKitchenUITests | Pass `25.7 s` | **Pass** `98.0 s` (`3.8x`) | |
+| 8 | KitchenScreenUITests | Pass `169.4 s` | Fail `61.2 s` | same wait, line `139` |
+| 9 | OcclusionGateTests | Pass `13.9 s` | **Pass** `35.1 s` (`2.5x`) | |
+| 10 | RailStateCaptureTests floor plan | Pass `206.7 s` | Fail (session cap `1800 s`) | did not finish |
+| 11 | RailStateCaptureTests export | Fail `59.5 s` (line `664`) | Fail `190.7 s` | PDF picker did not expose Save (line `841`) |
+| 12 | ScanRecoveryUITests | Pass `24.3 s` | **Pass** `88.1 s` (`3.6x`) | |
+| 13 | ShareQuickLookUITests | Pass `49.3 s` | Fail `1.7 s` | `NSCocoaErrorDomain 513` writing under `/tmp` (same as Round 2) |
+
+`3 pass, 9 fail, 1 not run` against the Mac's `11 pass, 2 fail`. The failing waits for the catalogue summary match what the clean-room walk showed: on the first launch after a fresh simulator boot the app reports "Couldn't reach the catalog"; a relaunch on the warm simulator loads it. `walk` now relaunches up to three times on that screen. The UI tests were not re-run after this finding.
+
+### 8.2 Cost
+
+Billing is per second while a VM exists. Total VM time for this round: `~5.2 h` over `4` VMs (`2.33 h` + `1.58 h` + `1.27 h`, plus the image build, which runs against a stopped VM). At published `us-west4` rates (Spot `c3d-standard-8` `$0.0861/h`; `pd-balanced` `$0.11/GB-month`, so `150 GB` is `$0.0226/h`): **`~$0.11` per lane-hour** and `~$0.57` for the whole round. Billed while no lane exists: the machine image (`59.6 GB`, `~$3 to $3.5/month` at snapshot-storage rates) and the retained lab VM's `150 GB` disk (`~$16.50/month`). Retiring the lab disk in favour of the image saves `~$13/month`.

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # One command per iOS lane: a Spot Linux VM cloned from the saved toolchain machine image.
-#   lane.sh image                      save the warm VM as a machine image (once per toolchain change)
+#   lane.sh image                      save the stopped warm VM as a machine image and delete older ones
 #   lane.sh up <lane> <branch>         create or start the lane VM, sync the branch, ready to build
-#   lane.sh build|test|walk <lane>     run that step on the lane VM (logs under ~/lanes/<lane>/out)
+#   lane.sh build|test|walk <lane>     run that step on the lane VM (logs under ~/lanes/<lane>/out);
+#                                      test takes [--label NAME] [Target/Class[/test] ...] and keeps out/test-NAME/
 #   lane.sh run <lane> <branch>        up + build + test + walk + pull
 #   lane.sh pull <lane>                copy results to ./lane-results/<lane>/
 #   lane.sh shell <lane> [command]     IAP SSH into the lane VM
 #   lane.sh status                     list lane VMs
-#   lane.sh down <lane> [--delete]     stop the VM (keeps the disk), or delete it and its disk
+#   lane.sh down <lane> [--keep]       delete the VM and its disk, or with --keep only stop it (the disk keeps billing)
 # Set LANE_DRY_RUN=1 to print every gcloud call instead of running it.
 set -Eeuo pipefail
 
@@ -15,14 +16,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 export CLOUDSDK_CORE_DISABLE_PROMPTS=1
 
 PROJECT_ID="${PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || true)}"
-LANE_ZONE="${LANE_ZONE:-${CPU_ZONE:-us-west4-b}}"
+LANE_ZONES="${LANE_ZONES:-us-west4-b us-west4-a}"
+LANE_ZONE="${LANE_ZONE:-${CPU_ZONE:-${LANE_ZONES%% *}}}"
 LANE_MACHINE_TYPE="${LANE_MACHINE_TYPE:-${CPU_MACHINE_TYPE:-c3d-standard-8}}"
 IMAGE_SOURCE_VM="${IMAGE_SOURCE_VM:-ios-xtool-lab-vm}"
 MACHINE_IMAGE_PREFIX="${MACHINE_IMAGE_PREFIX:-ios-lab-toolchain}"
 MACHINE_IMAGE="${MACHINE_IMAGE:-}"
 APP_REPO="${APP_REPO:-$PWD}"
+LANE_EXTRA_PATHS="${LANE_EXTRA_PATHS:-Packages/McEngineRust/McEngineFFI.xcframework}"
 LANE_VM_PREFIX="${LANE_VM_PREFIX:-ios-lane-}"
 LANE_LABEL="ios-lane"
+LANE_SSH_USER="${LANE_SSH_USER:-thescoho}"
 DRY="${LANE_DRY_RUN:-0}"
 
 die() {
@@ -48,6 +52,13 @@ lane_vm() {
     local lane="$1"
     [[ "$lane" =~ ^[a-z][a-z0-9-]{0,40}$ ]] || die "lane '${lane}' must match [a-z][a-z0-9-]{0,40}"
     echo "${LANE_VM_PREFIX}${lane}"
+}
+
+find_zone() {
+    [[ "$DRY" == "1" ]] && return 0
+    local z
+    z="$(gcloud compute instances list --project="$PROJECT_ID" --filter="name=$1" --format='value(zone.basename())' 2>/dev/null | head -n 1)"
+    [[ -z "$z" ]] || LANE_ZONE="$z"
 }
 
 vm_status() {
@@ -78,7 +89,7 @@ latest_machine_image() {
 vm_ssh() {
     local vm="$1"
     shift
-    g compute ssh "$vm" --project="$PROJECT_ID" --zone="$LANE_ZONE" --tunnel-through-iap \
+    g compute ssh "${LANE_SSH_USER}@${vm}" --project="$PROJECT_ID" --zone="$LANE_ZONE" --tunnel-through-iap \
         --strict-host-key-checking=no --quiet --ssh-flag="-oServerAliveInterval=30" \
         --ssh-flag="-oConnectTimeout=15" --command="$*"
 }
@@ -88,7 +99,7 @@ wait_ssh() {
         echo "DRY: wait-iap-ssh.sh $1"
         return 0
     fi
-    bash "${SCRIPT_DIR}/wait-iap-ssh.sh" "$1" "$LANE_ZONE" "$PROJECT_ID"
+    SSH_USER="$LANE_SSH_USER" bash "${SCRIPT_DIR}/wait-iap-ssh.sh" "$1" "$LANE_ZONE" "$PROJECT_ID"
 }
 
 cmd_image() {
@@ -101,6 +112,19 @@ cmd_image() {
         --source-instance="$IMAGE_SOURCE_VM" --source-instance-zone="$LANE_ZONE" \
         --storage-location="${LANE_ZONE%-*}"
     echo "Machine image: ${name}"
+    prune_machine_images "$name"
+}
+
+prune_machine_images() {
+    local keep="$1" old
+    [[ "$DRY" == "1" ]] && {
+        echo "DRY: delete machine images ${MACHINE_IMAGE_PREFIX}-* except ${keep}"
+        return 0
+    }
+    for old in $(gcloud compute machine-images list --project="$PROJECT_ID" \
+        --filter="name~^${MACHINE_IMAGE_PREFIX}-" --format='value(name)'); do
+        [[ "$old" == "$keep" ]] || gcloud compute machine-images delete "$old" --project="$PROJECT_ID" --quiet
+    done
 }
 
 sync_branch() {
@@ -115,9 +139,18 @@ sync_branch() {
         echo "DRY: git archive ${sha} | gcloud compute ssh ${vm} (extract + rsync --checksum --delete)"
         return 0
     fi
-    git -C "$APP_REPO" archive --format=tar "$sha" | gzip -1 | gcloud compute ssh "$vm" \
+    local stage p
+    stage="$(mktemp -d "${TMPDIR:-/tmp}/lane-sync.XXXXXX")"
+    git -C "$APP_REPO" archive --format=tar "$sha" | tar -x -C "$stage"
+    for p in $LANE_EXTRA_PATHS; do
+        [[ -e "$APP_REPO/$p" ]] || die "extra path ${p} missing in ${APP_REPO} (untracked build input; see LANE_EXTRA_PATHS)"
+        mkdir -p "$stage/$(dirname "$p")"
+        cp -a "$APP_REPO/$p" "$stage/$p"
+    done
+    tar -C "$stage" -cf - . | gzip -1 | gcloud compute ssh "${LANE_SSH_USER}@${vm}" \
         --project="$PROJECT_ID" --zone="$LANE_ZONE" --tunnel-through-iap --strict-host-key-checking=no --quiet \
         --command="set -e; L=\$HOME/lanes/${lane}; mkdir -p \$L/src \$L/out \$L/incoming; rm -rf \$L/incoming/*; tar -xzf - -C \$L/incoming; command -v rsync >/dev/null || sudo apt-get install -y -qq rsync >/dev/null; rsync -a --checksum --delete \$L/incoming/ \$L/src/; echo ${sha} > \$L/src.sha; echo ${branch} > \$L/src.branch; rm -rf \$L/incoming"
+    rm -rf "$stage"
 }
 
 push_remote_scripts() {
@@ -127,34 +160,56 @@ push_remote_scripts() {
         echo "DRY: tar scripts | gcloud compute ssh ${vm} (extract to ~/gcp-ios-dev/scripts, write lane.env)"
         return 0
     fi
-    tar -C "$SCRIPT_DIR/.." -cz scripts | gcloud compute ssh "$vm" \
+    tar -C "$SCRIPT_DIR/.." -cz scripts | gcloud compute ssh "${LANE_SSH_USER}@${vm}" \
         --project="$PROJECT_ID" --zone="$LANE_ZONE" --tunnel-through-iap --strict-host-key-checking=no --quiet \
-        --command="set -e; mkdir -p \$HOME/gcp-ios-dev \$HOME/lanes/${lane}; tar -xzf - -C \$HOME/gcp-ios-dev; { $(lane_env_exports); } > \$HOME/lanes/${lane}/lane.env"
+        --command="set -e; mkdir -p \$HOME/gcp-ios-dev \$HOME/lanes/${lane}; tar -xzf - -C \$HOME/gcp-ios-dev; { $(lane_env_exports) true; } > \$HOME/lanes/${lane}/lane.env"
 }
 
 lane_env_exports() {
     local k
-    for k in APP_PROJECT APP_WORKSPACE APP_SCHEME BUNDLE_ID LANE_LAUNCH_ARGS WALK_SETTLE_SECS WALK_SEED_CMD \
-        BUILD_BACKEND LM_ENABLE_LINK_GENERATION GPU_MODE DEVICE_MODEL TEST_ONLY; do
+    for k in APP_PROJECT APP_WORKSPACE APP_SCHEME BUNDLE_ID LANE_LAUNCH_ARGS WALK_MAX_SECS WALK_MIN_COLORS WALK_SEED_CMD \
+        BUILD_BACKEND LM_ENABLE_LINK_GENERATION GPU_MODE DEVICE_MODEL TEST_ONLY SKIP_TESTING; do
         if [[ -n "${!k:-}" ]]; then
             printf 'export %s=%q; ' "$k" "${!k}"
         fi
     done
 }
 
+create_vm() {
+    local vm="$1" lane="$2" img="$3" z err
+    for z in $LANE_ZONES; do
+        echo "=== Creating ${vm} from machine image ${img} (Spot ${LANE_MACHINE_TYPE}, ${z}) ==="
+        if [[ "$DRY" == "1" ]]; then
+            LANE_ZONE="$z"
+            g compute instances create "$vm" --project="$PROJECT_ID" --zone="$z" \
+                --source-machine-image="$img" --machine-type="$LANE_MACHINE_TYPE" \
+                --provisioning-model=SPOT --instance-termination-action=STOP \
+                --labels="${LANE_LABEL}=${lane},purpose=ios-lane" --quiet
+            return 0
+        fi
+        if err="$(gcloud compute instances create "$vm" --project="$PROJECT_ID" --zone="$z" \
+            --source-machine-image="$img" --machine-type="$LANE_MACHINE_TYPE" \
+            --provisioning-model=SPOT --instance-termination-action=STOP \
+            --labels="${LANE_LABEL}=${lane},purpose=ios-lane" --quiet 2>&1)"; then
+            LANE_ZONE="$z"
+            return 0
+        fi
+        grep -q -E 'stockout|RESOURCE_POOL_EXHAUSTED|QUOTA' <<<"$err" || { echo "$err" >&2; die "could not create ${vm}"; }
+        echo "No Spot capacity in ${z}; trying the next zone"
+    done
+    die "no Spot ${LANE_MACHINE_TYPE} capacity in: ${LANE_ZONES}"
+}
+
 cmd_up() {
     need_project
     local lane="${1:?lane}" branch="${2:?branch}" vm status img tries
     vm="$(lane_vm "$lane")"
+    find_zone "$vm"
     status="$(vm_status "$vm")"
     case "$status" in
         NOT_FOUND)
             img="$(latest_machine_image)"
-            echo "=== Creating ${vm} from machine image ${img} (Spot ${LANE_MACHINE_TYPE}, ${LANE_ZONE}) ==="
-            g compute instances create "$vm" --project="$PROJECT_ID" --zone="$LANE_ZONE" \
-                --source-machine-image="$img" --machine-type="$LANE_MACHINE_TYPE" \
-                --provisioning-model=SPOT --instance-termination-action=STOP \
-                --labels="${LANE_LABEL}=${lane},purpose=ios-lane" --quiet
+            create_vm "$vm" "$lane" "$img"
             ;;
         TERMINATED | STOPPED | SUSPENDED)
             echo "=== Starting ${vm} ==="
@@ -175,23 +230,40 @@ cmd_up() {
 }
 
 cmd_step() {
-    local step="$1" lane="${2:?lane}"
+    local step="$1" lane="${2:?lane}" vm out rc label=""
     shift 2
+    if [[ "${1:-}" == "--label" ]]; then
+        label="${2:?--label needs a name}"
+        [[ "$label" =~ ^[A-Za-z0-9._-]+$ ]] || die "label '${label}' must match [A-Za-z0-9._-]+"
+        shift 2
+    fi
     need_project
-    local vm
     vm="$(lane_vm "$lane")"
+    find_zone "$vm"
     [[ "$(vm_status "$vm")" == "RUNNING" || "$DRY" == "1" ]] || die "${vm} is not running; run: lane.sh up ${lane} <branch>"
-    vm_ssh "$vm" "bash \$HOME/gcp-ios-dev/scripts/lane-remote.sh ${lane} ${step} $*"
+    vm_ssh "$vm" "TEST_LABEL=${label} bash \$HOME/gcp-ios-dev/scripts/lane-remote.sh ${lane} bg ${step} $*"
+    [[ "$DRY" == "1" ]] && return 0
+    while true; do
+        sleep "${LANE_POLL_SECS:-30}"
+        out="$(vm_ssh "$vm" "bash \$HOME/gcp-ios-dev/scripts/lane-remote.sh ${lane} poll ${step}" 2>/dev/null || true)"
+        if grep -q '^DONE rc=' <<<"$out"; then
+            rc="$(sed -n 's/^DONE rc=//p' <<<"$out" | head -n 1)"
+            echo "${step} finished rc=${rc}"
+            return "${rc:-1}"
+        fi
+        echo "[${step}] $(sed -n '2p' <<<"$out")"
+    done
 }
 
 cmd_pull() {
     need_project
     local lane="${1:?lane}" vm dest
     vm="$(lane_vm "$lane")"
+    find_zone "$vm"
     dest="${LANE_RESULTS_DIR:-$PWD/lane-results}/${lane}"
     mkdir -p "$dest"
     g compute scp --recurse --project="$PROJECT_ID" --zone="$LANE_ZONE" --tunnel-through-iap \
-        --strict-host-key-checking=no --quiet "${vm}:lanes/${lane}/out/*" "$dest/"
+        --strict-host-key-checking=no --quiet "${LANE_SSH_USER}@${vm}:lanes/${lane}/out/*" "$dest/"
     echo "Results in ${dest}"
 }
 
@@ -200,10 +272,11 @@ cmd_shell() {
     local lane="${1:?lane}" vm
     shift
     vm="$(lane_vm "$lane")"
+    find_zone "$vm"
     if [[ $# -gt 0 ]]; then
         vm_ssh "$vm" "$*"
     else
-        g compute ssh "$vm" --project="$PROJECT_ID" --zone="$LANE_ZONE" --tunnel-through-iap --strict-host-key-checking=no
+        g compute ssh "${LANE_SSH_USER}@${vm}" --project="$PROJECT_ID" --zone="$LANE_ZONE" --tunnel-through-iap --strict-host-key-checking=no
     fi
 }
 
@@ -217,12 +290,13 @@ cmd_down() {
     need_project
     local lane="${1:?lane}" mode="${2:-}" vm
     vm="$(lane_vm "$lane")"
-    if [[ "$mode" == "--delete" ]]; then
-        g compute instances delete "$vm" --project="$PROJECT_ID" --zone="$LANE_ZONE" --delete-disks=all --quiet
-    else
-        [[ -z "$mode" ]] || die "unknown option '${mode}' (only --delete)"
+    find_zone "$vm"
+    if [[ "$mode" == "--keep" ]]; then
         g compute instances stop "$vm" --project="$PROJECT_ID" --zone="$LANE_ZONE" --quiet
-        echo "Stopped ${vm}; compute billing stopped, the boot disk still bills. Use 'down ${lane} --delete' to remove it."
+        echo "Stopped ${vm}; compute billing stopped, the boot disk still bills. 'up ${lane}' restarts it."
+    else
+        [[ -z "$mode" ]] || die "unknown option '${mode}' (only --keep)"
+        g compute instances delete "$vm" --project="$PROJECT_ID" --zone="$LANE_ZONE" --delete-disks=all --quiet
     fi
 }
 

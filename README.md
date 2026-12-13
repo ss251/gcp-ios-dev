@@ -8,6 +8,8 @@ Measured against a 37-target production SwiftUI + RealityKit iOS app (plus `exam
 
 ---
 
+> **Crew lanes:** [docs/LANES.md](docs/LANES.md) is the one-command-per-lane workflow (`scripts/lane.sh up|build|test|walk|down`) on Spot VMs cloned from a saved machine image; measurements are in [docs/RESULTS.md](docs/RESULTS.md) section 8.
+
 ## Honest Status (Round 3: 2026-12-10)
 
 Evaluated on **2026-12-10** with **SweetPad CLI `0.1.36`** + **x86Sim `v0.12.6`** (`metal2vulkan 0.2.0`) + optional **xtool `2.0.0-beta.2`** on Ubuntu 24.04 x86-64 (`c3d-standard-8` CPU Spot, `150 GB pd-balanced`), building on Round 2 (`2026-12-01`) `g2-standard-8` NVIDIA L4 benchmarks:
