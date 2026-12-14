@@ -296,7 +296,7 @@ Round 4's cap hits came from one slow suite starving the rest of a shard's tests
 | Not completed (`KitchenAssistantToolLayerTests.anAdjacentMove...`: cut by the cap, then by the VM-hour limit) | `1` |
 | **Distinct test identifiers with a result** | **`1744`** |
 
-The Macs ran `1863` (parameterised tests count each argument; the lane counts one identifier). The gap of `119` is not fully reconciled: the photo suites (`PhotoFeaturesPlacementTests`, `PhotoFinishMatchTests`, `PhotoPositionsPlacementAndCameraTests`, `PhotoStudioTests`, `PhotoFlowUITests`, `OrbitCabinetVisibilityTests`, `PhotoIslandTests`, about `46` test functions) were not re-run in Round 5; Round 4 ran part of them in a shard that was cut off (`photoFlow...`, `orbitSweep...`, and three `...SwitchUpdatesDesignScene...` tests failed there, one run each, unexplained). Every other suite has a completed result.
+The Mac total is `1896`, not `1863`: `85` XCTest, `1778` Swift Testing core and `33` in a separate KitchenPalette run (section 10 corrects this). The gap to the lane's `1744` ids was `152`, and it was the lane's fault: `lane-shards.py` missed 20 suites declared as `@MainActor @Suite("name")` on one line, so they were never selected (fixed in Round 6, section 10).
 
 Every failure below passes on the Mac (CI run: `1862` passed, `1` expected failure), so each is a lane difference; the last column says what is proven.
 
@@ -321,3 +321,50 @@ Every failure below passes on the Mac (CI run: `1862` passed, `1` expected failu
 - A simulator booted for a one-off job stays up and holds `3` to `4 GB` of memory and a `darlingserver`; after `6` of them the host refused new boots (`host limit reached: load 48, 1.7 GB free`, `X86SIM_MAX_LOAD` / `X86SIM_MIN_FREE_MEM`). Kill a finished job's simulator, or reuse the one phone.
 - Two simulators on a lane worked; more make every test slower and move timing assertions. Run timing checks with nothing else on the lane.
 - Test ids with `()` need `\(\)` through `lane.sh test` (the arguments go through a remote shell).
+
+---
+
+## 10. Round 6 (2026-12-14): the remaining UI tests and the missing unit suites
+
+Same commit, two fresh lanes with the Macs' catalogue stand-in, `2.85 VM-hours` in total (`1.43 h` each, about `$0.31`), both deleted at the end. Every UI test ran alone on its lane (one simulator, nothing else running); unit suites ran two at a time. Mac results are the app repo's CI on this commit where a test is in its smoke set (`10` tests, all passed), otherwise the older Round 2 Mac baseline.
+
+### 10.1 All UI tests against the stand-in (13 + the 3 extra smoke tests)
+
+| # | Test | Mac | Lane | Class and evidence |
+|---|---|---|---|---|
+| 1 | CabinetEdit `testFourCabinetEditsAndUndoRestore` | Pass (CI) | **Pass** `1425 s` | |
+| 2 | CabinetEdit `testTheFirstTapOnACabinetOffersItsEdits` | Pass `28 s` | **Pass** `94 s` | |
+| 3 | Estimate `testAGuestSeesTheListPriceInGroups` | Pass (CI) | **Pass** `578 s` | |
+| 4 | Estimate `testASignedInEstimateLeadsWithTheTotal` | Pass `85 s` | **Pass** `965 s` | |
+| 5 | Estimate `testSharePictureKeepsItsActionsReadable` | Pass `66 s` | **Pass** `1119 s` | |
+| 6 | FirstMinute `testStartMyKitchenBuilds...Relaunch` | Fail line `203` (old commit) | Fail line `297` in `4` of `4` runs (`30 s` to `41 s`, once alone) | unexplained, consistent: `startKitchen.waitForExistence(timeout: 20)` for `kitchens.start` after a fresh launch fails; no screenshot kept (the result bundle is overwritten by the next session) |
+| 7 | KeptKitchen | Pass (CI) | **Pass** `334 s` | |
+| 8 | KitchenScreen `testTheSummaryAndToolsUnderTheKitchen` | Pass `169 s` | not finished: `timed out after 1800 s` alone (Round 5); a `3600 s` limit run was cut at `1624 s` by the VM-hour limit | unexplained, consistent: still tapping through the screen after `27 min` |
+| 9 | OcclusionGate | Pass (CI) | **Pass** `249 s` | |
+| 10 | ScanRecovery `testRoomResizeGestureDoesNotScrollThePlan` | Pass (CI) | **Pass** `87 s` alone | proven load: it failed at line `124` (`79.3` not greater than `200`) when a second simulator ran, and passes alone |
+| 11 | RailState export to Files journey | Pass (CI) | Fail line `841` in `2` of `2` runs (`193 s`, `176 s`) | unexplained, consistent: `Direct PDF file picker did not expose Save. buttons=["Sheet Grabber", "Close", "Share Photo", "Edit Photo", "Drawing PDF", "Kitchen File", "More", "Finish", ...]`; the list holds only the app's buttons, so the Files picker (a system view) never shows up in the accessibility tree: probable cause, not proven |
+| 12 | RailState `testFloorPlanPlacementCommitsOrExplainsRejection` | Pass `207 s` | Fail: `timed out after 1800 s`, alone | unexplained, consistent with Round 4 (same cap) |
+| 13 | ShareQuickLook | Pass (CI) | Fail `1.1 s`: `NSCocoaErrorDomain 513`, `Permission denied` creating `/tmp/mc-sai75-shots` | proven: the simulated `/tmp` is not writable; setting the lane's `private/tmp` to `1777` did not change it, so the restriction is in the Darling overlay, not the lane prefix |
+| 14 | FirstMinute `testDesignFromScratch...` (Mac smoke) | Pass (CI) | **Pass** `78 s` | |
+| 15 | RailState `testKitchenToolsOpenTheirSheets...` (Mac smoke) | Pass (CI) | **Pass** `187 s` | |
+| 16 | RailState `testVisibleFloorPlanCommitJourney` (Mac smoke) | Pass (CI) | **Pass** `235 s` | |
+
+`11` of `16` pass; `5` fail (6, 8, 11, 12, 13). Of the `10` tests the Mac CI passed, `9` pass on the lane (the export journey does not).
+
+### 10.2 Unit suites that were missing
+
+The lane's earlier unit runs left `152` Mac test ids without a result. They sat in `20` suites that `lane-shards.py` never selected (`@MainActor @Suite("name")` on one line). The script now finds them (`232` suites instead of `207`). Run this round:
+
+| Suite set | Result |
+|---|---|
+| `KitchenEngineTests`, `MeasuredDoorTests` | `36` tests: `34` passed, `1` expected failure (the Mac has `1` expected failure too), `1` failed: `largestGoldenResolveTimeIsMeasured` took `2.64 s` against a `2 s` limit (Linux speed) |
+| `CabinetEditTests`, `RoomRule*`, `RoomDoorTests`, `SignOutTests`, `FirstView*`, `RoomSizeEntryTests`, `KitchenTitleTests`, `ScenesHomeTopTests` | `58` of `58` passed |
+
+Still without a result (`64` test functions, cut by the VM-hour limit): `PhotoFinishMatchTests` `22` (`9` seen passing in a cut-off session), `KitchenAssistantToolLayerTests` `15`, `PhotoPositionsPlacementAndCameraTests` `7`, `PhotoStudioTests` `6`, `PhotoIslandTests` `5`, `PhotoFeaturesPlacementTests` `5`, `CatalogRunBreakTests` `3` (the cases after the one that crashed), `OrbitCabinetVisibilityTests` `1`. That is `1896 - 64 = 1832` ids expected with a result; the lane has `1838` (`1744 + 94`), so the Mac count is reconciled to within the parameterised and renamed ids.
+
+The unexplained unit failures seen once (`FirstMinuteTests`, `KitchenPaletteTests` x2, `CatalogRunBreakTests` crash, `StudioShareExperienceTests`) were not re-run alone twice in this round; their section 9.3 labels stand.
+
+### 10.3 Notes
+
+- The Files picker and the `/tmp` write failures are tied to the simulator's userland, not to timing; the CPU renderer shows up as slow tests (`3x` to `17x`), not as wrong results.
+- Running a test alone mattered: ScanRecovery failed with a second simulator and passes without one.

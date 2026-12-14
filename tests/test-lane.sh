@@ -54,4 +54,14 @@ pass "VM names outside ios-* are refused by up and down"
 if env -u LANE_SSH_USER "$LANE" down alpha >/dev/null 2>&1; then fail "missing LANE_SSH_USER accepted"; fi
 pass "LANE_SSH_USER has no default"
 
+shard_dir="$(mktemp -d)"
+printf '%s\n' '@MainActor @Suite("one line") struct OneLineSuite {}' '@MainActor @Suite("two", .serialized)' 'struct TwoLineSuite {}' 'final class XcSuite: XCTestCase {}' 'struct NotASuite {}' > "$shard_dir/A.swift"
+shard_out="$(python3 "$(dirname "$0")/../scripts/lane-shards.py" "$shard_dir" T 1)"
+for want in OneLineSuite TwoLineSuite XcSuite; do
+    grep -q "T/${want}" <<<"$shard_out" || fail "lane-shards.py missed ${want}"
+done
+if grep -q "NotASuite" <<<"$shard_out"; then fail "lane-shards.py selected a type that is not a suite"; fi
+rm -rf "$shard_dir"
+pass "lane-shards.py finds suites declared with attributes on one or two lines"
+
 echo "ALL LANE TESTS PASSED"

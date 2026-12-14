@@ -12,11 +12,21 @@ import sys
 
 root, target, count = sys.argv[1], sys.argv[2], int(sys.argv[3])
 names = set()
+decl = re.compile(r"^\s*(?:@[\w.]+(?:\([^)\n]*\))?\s+)*(?:(?:private|fileprivate|public|internal|final)\s+)*(?:struct|class|enum|actor)\s+(\w+)")
 for path in glob.glob(os.path.join(root, "**", "*.swift"), recursive=True):
-    src = open(path, errors="ignore").read()
-    names.update(re.findall(r"^(?:@\w+\s+)*(?:final\s+)?class\s+(\w+)\s*:\s*[\w.]*TestCase", src, re.M))
-    names.update(re.findall(r"^\s*@Suite[^\n]*\n(?:\s*@[^\n]*\n)*\s*(?:private\s+)?(?:final\s+)?(?:struct|class|enum)\s+(\w+)", src, re.M))
-    names.update(re.findall(r"^\s*@Suite[^\n]*(?:struct|class|enum)\s+(\w+)", src, re.M))
+    text = open(path, errors="ignore").read()
+    lines = text.split("\n")
+    uses_testing = re.search(r"^import Testing\b", text, re.M) is not None
+    for i, line in enumerate(lines):
+        m = decl.match(line)
+        if not m:
+            continue
+        j = i
+        while j > 0 and lines[j - 1].lstrip().startswith("@"):
+            j -= 1
+        header = "\n".join(lines[j:i]) + "\n" + line
+        if re.search(r"@Suite\b", header) or (uses_testing and m.group(1).endswith("Tests")) or re.search(r"class\s+\w+\s*:\s*[\w.,\s]*TestCase", line):
+            names.add(m.group(1))
 names = sorted(names)
 size = (len(names) + count - 1) // count
 for i in range(count):
