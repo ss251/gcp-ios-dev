@@ -25,18 +25,21 @@ export BUILD_BACKEND="${BUILD_BACKEND:-sweetpad}"
 export LM_ENABLE_LINK_GENERATION="${LM_ENABLE_LINK_GENERATION:-NO}"
 export GPU_MODE="${GPU_MODE:-cpu}"
 export PHONE_NAME="${PHONE_NAME:-p}"
-export APP_PROJECT="${APP_PROJECT:-MagicCabinet.xcodeproj}"
+export APP_PROJECT="${APP_PROJECT:-HelloCloud.xcodeproj}"
 export APP_WORKSPACE="${APP_WORKSPACE:-}"
-export APP_SCHEME="${APP_SCHEME:-MagicCabinet}"
+export APP_SCHEME="${APP_SCHEME:-HelloCloud}"
 BUNDLE_ID="${BUNDLE_ID:-}"
-LANE_LAUNCH_ARGS="${LANE_LAUNCH_ARGS:--mc-api-dev -mc-launch-designer-home -mc-coach-done -mc-fresh-install -mc-seed-kitchen -mc-exact-finish 21stcn:BA}"
+LANE_LAUNCH_ARGS="${LANE_LAUNCH_ARGS:-}"
+WALK_READY_REGEX="${WALK_READY_REGEX:-}"
+WALK_RETRY_REGEX="${WALK_RETRY_REGEX:-}"
+LANE_API_PROXY="${LANE_API_PROXY:-}"
 OVERLAY_DIR="${OVERLAY_DIR:-$HOME/lab-overlay}"
 WALK_POLL_SECS="${WALK_POLL_SECS:-30}"
 WALK_MAX_SECS="${WALK_MAX_SECS:-480}"
 WALK_MIN_COLORS="${WALK_MIN_COLORS:-60}"
 WALK_SEED_CMD="${WALK_SEED_CMD:-}"
 TEST_ONLY="${TEST_ONLY:-}"
-export SKIP_TESTING="${SKIP_TESTING-MagicCabinetTests/PlanImportRuntimeTests MagicCabinetTests/PlanImportEvidenceDumpTests MagicCabinetTests/StudioShareExperienceTests}"
+export SKIP_TESTING="${SKIP_TESTING:-}"
 
 mkdir -p "$LANE_DIR/out" "$DERIVED_DATA_DIR"
 
@@ -65,33 +68,6 @@ timed() {
     return "$rc"
 }
 
-rkassets_hash() {
-    (cd "$REPO_DIR/Packages/MagicCabinetContent/Sources/MagicCabinetContent" && find MagicCabinetContent.rkassets -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -d' ' -f1)
-}
-
-apply_reality_overlay() {
-    local pkg="$REPO_DIR/Packages/MagicCabinetContent" reality="$OVERLAY_DIR/MagicCabinetContent.reality" now
-    [[ -d "$pkg" ]] || return 0
-    [[ -f "$reality" ]] || { echo "Error: ${reality} missing; compile .rkassets on a Mac with scripts/mac-prep.sh and copy it there" >&2; exit 1; }
-    now="$(rkassets_hash)"
-    if [[ -f "$OVERLAY_DIR/rkassets.sha256" && "$(cat "$OVERLAY_DIR/rkassets.sha256")" != "$now" ]]; then
-        echo "Error: MagicCabinetContent.rkassets changed since ${reality} was compiled; rerun scripts/mac-prep.sh on a Mac" >&2
-        exit 1
-    fi
-    [[ -f "$OVERLAY_DIR/rkassets.sha256" ]] || echo "$now" > "$OVERLAY_DIR/rkassets.sha256"
-    cp "$reality" "$pkg/Sources/MagicCabinetContent/MagicCabinetContent.reality"
-    grep -q 'MagicCabinetContent.reality' "$pkg/Package.swift" || python3 - "$pkg/Package.swift" <<'PY'
-import re, sys
-p = sys.argv[1]
-s = open(p).read()
-s2 = re.sub(r'(\.target\(\s*name: "MagicCabinetContent",)', r'\1\n            exclude: ["MagicCabinetContent.rkassets"],\n            resources: [.copy("MagicCabinetContent.reality")],', s, count=1)
-if s2 == s:
-    sys.exit("could not patch " + p)
-open(p, "w").write(s2)
-PY
-    echo "reality overlay applied (rkassets sha ${now:0:12})"
-}
-
 ensure_tools() {
     local pkgs=()
     command -v rsvg-convert >/dev/null || pkgs+=(librsvg2-bin)
@@ -103,6 +79,18 @@ ensure_tools() {
     fi
 }
 
+ensure_api_proxy() {
+    [[ -n "$LANE_API_PROXY" ]] || return 0
+    local port="${LANE_API_PROXY%%=*}" upstream="${LANE_API_PROXY#*=}"
+    if ss -Hltn "sport = :${port}" | grep -q .; then
+        return 0
+    fi
+    setsid nohup python3 "$SCRIPT_DIR/lane-proxy.py" "$port" "$upstream" >"$LANE_DIR/out/api-proxy.log" 2>&1 </dev/null &
+    sleep 2
+    ss -Hltn "sport = :${port}" | grep -q . || { echo "Error: API proxy did not start on :${port}" >&2; exit 1; }
+    echo "api proxy 127.0.0.1:${port} -> ${upstream}"
+}
+
 step_prep() {
     [[ -d "$REPO_DIR" ]] || { echo "Error: no source at ${REPO_DIR}; run lane.sh up first" >&2; exit 1; }
     systemctl is-active --quiet ios-lab-idle-shutdown.timer || {
@@ -111,7 +99,9 @@ step_prep() {
     }
     systemctl is-active ios-lab-idle-shutdown.timer
     ensure_tools
-    apply_reality_overlay
+    if [[ -f "$LANE_DIR/prep-hook.sh" ]]; then
+        (cd "$REPO_DIR" && OVERLAY_DIR="$OVERLAY_DIR" bash "$LANE_DIR/prep-hook.sh")
+    fi
     x86 check 2>&1 | tail -5
     echo "branch=$(cat "$LANE_DIR/src.branch") sha=$(cat "$LANE_DIR/src.sha")"
 }
@@ -122,6 +112,7 @@ step_build() {
 }
 
 step_test() {
+    ensure_api_proxy
     local -a only=()
     # shellcheck disable=SC2206
     [[ -n "$TEST_ONLY" ]] && only=($TEST_ONLY)
@@ -179,17 +170,17 @@ step_walk() {
         colors="$(canvas_colors "$wdir/walk.png")"
         snap="$(x86 --phone "$PHONE_NAME" snapshot --compact 2>/dev/null || true)"
         echo "walk-settle waited=${waited}s canvas_colors=${colors} (need ${WALK_MIN_COLORS})"
-        if grep -q "Couldn't reach the catalog" <<<"$snap" && [[ "$relaunches" -lt 3 ]]; then
+        if [[ -n "$WALK_RETRY_REGEX" ]] && grep -q -E "$WALK_RETRY_REGEX" <<<"$snap" && [[ "$relaunches" -lt 3 ]]; then
             relaunches=$((relaunches + 1))
-            echo "walk-relaunch ${relaunches}: catalog unreachable"
+            echo "walk-relaunch ${relaunches}: matched ${WALK_RETRY_REGEX}"
             launch_app
             continue
         fi
-        if [[ "$colors" -ge "$WALK_MIN_COLORS" ]] && grep -q -E '[0-9]+ cabinets' <<<"$snap"; then
+        if [[ "$colors" -ge "$WALK_MIN_COLORS" ]] && { [[ -z "$WALK_READY_REGEX" ]] || grep -q -E "$WALK_READY_REGEX" <<<"$snap"; }; then
             break
         fi
         if [[ "$waited" -ge "$WALK_MAX_SECS" ]]; then
-            echo "Error: kitchen not settled after ${waited}s (3D canvas and a '<n> cabinets' summary both required)" >&2
+            echo "Error: app not settled after ${waited}s (non-blank canvas${WALK_READY_REGEX:+ and /${WALK_READY_REGEX}/} required)" >&2
             exit 1
         fi
     done

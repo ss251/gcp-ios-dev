@@ -9,11 +9,18 @@
 #   lane.sh shell <lane> [command]     IAP SSH into the lane VM
 #   lane.sh status                     list lane VMs
 #   lane.sh down <lane> [--keep]       delete the VM and its disk, or with --keep only stop it (the disk keeps billing)
+# Settings come from the environment or an untracked file (LANE_CONFIG, default scripts/lane.env; see lane.env.example).
 # Set LANE_DRY_RUN=1 to print every gcloud call instead of running it.
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 export CLOUDSDK_CORE_DISABLE_PROMPTS=1
+
+LANE_CONFIG="${LANE_CONFIG:-$SCRIPT_DIR/lane.env}"
+if [[ -f "$LANE_CONFIG" ]]; then
+    # shellcheck disable=SC1090
+    source "$LANE_CONFIG"
+fi
 
 PROJECT_ID="${PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || true)}"
 LANE_ZONES="${LANE_ZONES:-us-west4-b us-west4-a}"
@@ -23,10 +30,12 @@ IMAGE_SOURCE_VM="${IMAGE_SOURCE_VM:-ios-xtool-lab-vm}"
 MACHINE_IMAGE_PREFIX="${MACHINE_IMAGE_PREFIX:-ios-lab-toolchain}"
 MACHINE_IMAGE="${MACHINE_IMAGE:-}"
 APP_REPO="${APP_REPO:-$PWD}"
-LANE_EXTRA_PATHS="${LANE_EXTRA_PATHS:-Packages/McEngineRust/McEngineFFI.xcframework}"
+LANE_EXTRA_PATHS="${LANE_EXTRA_PATHS:-}"
+LANE_PREP_SCRIPT="${LANE_PREP_SCRIPT:-}"
 LANE_VM_PREFIX="${LANE_VM_PREFIX:-ios-lane-}"
 LANE_LABEL="ios-lane"
-LANE_SSH_USER="${LANE_SSH_USER:-thescoho}"
+LANE_REQUIRED_PREFIX="${LANE_REQUIRED_PREFIX:-ios-}"
+LANE_SSH_USER="${LANE_SSH_USER:-}"
 DRY="${LANE_DRY_RUN:-0}"
 
 die() {
@@ -45,12 +54,14 @@ g() {
 }
 
 need_project() {
-    [[ -n "$PROJECT_ID" ]] || die "set PROJECT_ID"
+    [[ -n "$PROJECT_ID" ]] || die "set PROJECT_ID (environment, lane.env or gcloud config)"
+    [[ -n "$LANE_SSH_USER" ]] || die "set LANE_SSH_USER to the account that owns the toolchain on the machine image (environment or lane.env)"
 }
 
 lane_vm() {
     local lane="$1"
     [[ "$lane" =~ ^[a-z][a-z0-9-]{0,40}$ ]] || die "lane '${lane}' must match [a-z][a-z0-9-]{0,40}"
+    [[ "${LANE_VM_PREFIX}${lane}" == "${LANE_REQUIRED_PREFIX}"* ]] || die "VM name ${LANE_VM_PREFIX}${lane} must start with ${LANE_REQUIRED_PREFIX}"
     echo "${LANE_VM_PREFIX}${lane}"
 }
 
@@ -160,14 +171,20 @@ push_remote_scripts() {
         echo "DRY: tar scripts | gcloud compute ssh ${vm} (extract to ~/gcp-ios-dev/scripts, write lane.env)"
         return 0
     fi
-    tar -C "$SCRIPT_DIR/.." -cz scripts | gcloud compute ssh "${LANE_SSH_USER}@${vm}" \
+    tar -C "$SCRIPT_DIR/.." --exclude=scripts/lane.env -cz scripts | gcloud compute ssh "${LANE_SSH_USER}@${vm}" \
         --project="$PROJECT_ID" --zone="$LANE_ZONE" --tunnel-through-iap --strict-host-key-checking=no --quiet \
-        --command="set -e; mkdir -p \$HOME/gcp-ios-dev \$HOME/lanes/${lane}; tar -xzf - -C \$HOME/gcp-ios-dev; { $(lane_env_exports) true; } > \$HOME/lanes/${lane}/lane.env"
+        --command="set -e; mkdir -p \$HOME/gcp-ios-dev \$HOME/lanes/${lane}; tar -xzf - -C \$HOME/gcp-ios-dev; printf '%s\\n' $(printf %q "$(lane_env_exports)") > \$HOME/lanes/${lane}/lane.env; rm -f \$HOME/lanes/${lane}/prep-hook.sh"
+    if [[ -n "$LANE_PREP_SCRIPT" ]]; then
+        [[ -f "$LANE_PREP_SCRIPT" ]] || die "LANE_PREP_SCRIPT=${LANE_PREP_SCRIPT} not found"
+        gcloud compute ssh "${LANE_SSH_USER}@${vm}" \
+            --project="$PROJECT_ID" --zone="$LANE_ZONE" --tunnel-through-iap --strict-host-key-checking=no --quiet \
+            --command="cat > \$HOME/lanes/${lane}/prep-hook.sh" < "$LANE_PREP_SCRIPT"
+    fi
 }
 
 lane_env_exports() {
     local k
-    for k in APP_PROJECT APP_WORKSPACE APP_SCHEME BUNDLE_ID LANE_LAUNCH_ARGS WALK_MAX_SECS WALK_MIN_COLORS WALK_SEED_CMD \
+    for k in APP_PROJECT APP_WORKSPACE APP_SCHEME BUNDLE_ID LANE_LAUNCH_ARGS WALK_MAX_SECS WALK_MIN_COLORS WALK_SEED_CMD WALK_READY_REGEX WALK_RETRY_REGEX LANE_API_PROXY OVERLAY_DIR \
         BUILD_BACKEND LM_ENABLE_LINK_GENERATION GPU_MODE DEVICE_MODEL TEST_ONLY SKIP_TESTING; do
         if [[ -n "${!k:-}" ]]; then
             printf 'export %s=%q; ' "$k" "${!k}"

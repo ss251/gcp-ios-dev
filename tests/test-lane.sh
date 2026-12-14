@@ -4,7 +4,7 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LANE="${SCRIPT_DIR}/../scripts/lane.sh"
-export LANE_DRY_RUN=1 PROJECT_ID=test-project
+export LANE_DRY_RUN=1 PROJECT_ID=test-project LANE_SSH_USER=testuser LANE_CONFIG=/nonexistent/lane.env
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/lane-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
@@ -45,5 +45,13 @@ grep -q 'machine-images create ios-lab-toolchain-' <<<"$out" || fail "image does
 grep -q 'delete machine images ios-lab-toolchain-\* except' <<<"$out" || fail "image does not prune older images"
 if "$LANE" down alpha --bogus >/dev/null 2>&1; then fail "bogus down option accepted"; fi
 pass "invalid lane, missing branch and bad option are refused"
+
+if LANE_VM_PREFIX=prod- "$LANE" down alpha >/dev/null 2>&1; then fail "down accepted a VM name outside ios-*"; fi
+if LANE_VM_PREFIX=prod- "$LANE" up alpha main >/dev/null 2>&1; then fail "up accepted a VM name outside ios-*"; fi
+LANE_VM_PREFIX=ios-team- "$LANE" down alpha 2>&1 | grep -q 'delete ios-team-alpha' || fail "ios-* prefix override refused"
+pass "VM names outside ios-* are refused by up and down"
+
+if env -u LANE_SSH_USER "$LANE" down alpha >/dev/null 2>&1; then fail "missing LANE_SSH_USER accepted"; fi
+pass "LANE_SSH_USER has no default"
 
 echo "ALL LANE TESTS PASSED"

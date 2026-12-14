@@ -181,28 +181,71 @@ Run from a Linux control host (no Mac) with `scripts/lane.sh`: `c3d-standard-8` 
 | `up` (create from image, IAP SSH, sync branch) | `~5 min` |
 | App + test targets, cold DerivedData (SweetPad `0.1.36`) | `271 s` (warm single lane), `407 s` / `414 s` (two fresh lanes building at once) |
 | Walk: `-mc-api-dev -mc-seed-kitchen -mc-exact-finish 21stcn:BA` | Barley L-shape, `15 cabinets`, 3D settled at `180 s` (`~70 s` app install, cold USDZ load); the gate needs both a non-blank canvas and a `<n> cabinets` summary |
-| Unit suite, one session (`1375` tests) | `566` passed, `4` failed, `804` not reached when the `x86sim` session hit its `1800 s` cap |
+| Unit suite, first pass, one session | `566` passed, `4` failed, `804` not reached when the `x86sim` session hit its `1800 s` cap (replaced by the sharded run in 8.2) |
 
-Build blockers found on this app and their fixes (no app code changed): `librsvg2-bin` for Stripe SVG assets (`actool` shim), the SweetPad backend because `x86sim tool xcodebuild` does not wire the Metal bridge for `LiquidShaders.metal`, the untracked `McEngineFFI.xcframework` (it has an `ios-arm64-simulator` slice, which is all `x86Sim` needs), and the precompiled `.reality` overlay. Unit failures: `PlanImportRuntimeTests` / `PlanImportEvidenceDumpTests` hit their `180 s` / `300 s` limits (OCR), `StudioShareExperienceTests` failed an offscreen colour-count check, `FinishFidelityTests` missed a `5.5` colour tolerance (`5.61`).
 
-### 8.1 UI smoke matrix on CPU, `x86Sim 0.12.9` (12 of 13 run; the guest-estimate test id did not match)
+Build blockers found on this app and their fixes (no app code changed): `librsvg2-bin` for Stripe SVG assets (`actool` shim), the SweetPad backend because `x86sim tool xcodebuild` does not wire the Metal bridge for `LiquidShaders.metal`, the untracked `McEngineFFI.xcframework` (it has an `ios-arm64-simulator` slice, which is all `x86Sim` needs), and the precompiled `.reality` overlay.
 
-| # | Test | Mac baseline | Round 4 CPU | Failure |
-|---|---|---|---|---|
-| 1, 2 | CabinetEditUITests (`2`) | Pass `88.0 s`, `28.0 s` | Fail `64.3 s`, `64.4 s` | `30 s` wait for the `<n> cabinets` summary (`CabinetEditUITests.swift:22`); the catalogue had not loaded |
-| 4 | EstimateUITests signed-in total | Pass `85.0 s` | Fail `60.4 s` | same wait, `EstimateUITests.swift:46` |
-| 5 | EstimateUITests share picture | Pass `65.6 s` | Fail `74.4 s` | same wait, line `235` |
-| 6 | FirstMinuteUITests | Fail `26.0 s` (line `203`) | Fail `36.3 s` | `XCTAssertTrue` at line `297` |
-| 7 | KeptKitchenUITests | Pass `25.7 s` | **Pass** `98.0 s` (`3.8x`) | |
-| 8 | KitchenScreenUITests | Pass `169.4 s` | Fail `61.2 s` | same wait, line `139` |
-| 9 | OcclusionGateTests | Pass `13.9 s` | **Pass** `35.1 s` (`2.5x`) | |
-| 10 | RailStateCaptureTests floor plan | Pass `206.7 s` | Fail (session cap `1800 s`) | did not finish |
-| 11 | RailStateCaptureTests export | Fail `59.5 s` (line `664`) | Fail `190.7 s` | PDF picker did not expose Save (line `841`) |
-| 12 | ScanRecoveryUITests | Pass `24.3 s` | **Pass** `88.1 s` (`3.6x`) | |
-| 13 | ShareQuickLookUITests | Pass `49.3 s` | Fail `1.7 s` | `NSCocoaErrorDomain 513` writing under `/tmp` (same as Round 2) |
+### 8.1 UI smoke matrix on CPU, `x86Sim 0.12.9`: all 13 tests run
 
-`3 pass, 9 fail, 1 not run` against the Mac's `11 pass, 2 fail`. The failing waits for the catalogue summary match what the clean-room walk showed: on the first launch after a fresh simulator boot the app reports "Couldn't reach the catalog"; a relaunch on the warm simulator loads it. `walk` now relaunches up to three times on that screen. The UI tests were not re-run after this finding.
+Two lanes, UI target built once (`407 s`), tests run in four shards on one lane with `LANE_API_PROXY=3000=<dev API>` (see the cold/warm note below). Mac baselines are the ones held in section 5 (nothing was run on a Mac for this round).
 
-### 8.2 Cost
+| # | Test | Mac | Linux | Same as Mac? | Reason / evidence |
+|---|---|---|---|---|---|
+| 1 | CabinetEdit `testFourCabinetEditsAndUndoRestore` | Pass `88.0 s` | Fail `47.6 s`, `CabinetEditUITests.swift:78` | No | Expects the 14-cabinet seeded Barley kitchen, the lane got `15 cabinets` (the walk showed 15 as well). Cause not established: the app is built from a newer commit than the Mac run, and the dev catalogue moves. |
+| 2 | CabinetEdit `testTheFirstTapOnACabinetOffersItsEdits` | Pass `28.0 s` | Fail `100.5 s`, line `70` | No | Passes the `<n> cabinets` wait (line `22`) only with the proxy; then `Move is offered on the first card` is missing. The proxy log has `404` on some catalogue finish codes; whether the dev API or the proxy causes them is unproven. |
+| 3 | Estimate `testAGuestSeesTheListPriceInGroups` | Pass `68.8 s` | Fail `89.4 s`, `EstimateUITests.swift:44` | No | Not investigated further. |
+| 4 | Estimate `testASignedInEstimateLeadsWithTheTotal` | Pass `85.0 s` | Fail: the UI-test runner crashed | No | Crash report not examined. |
+| 5 | Estimate `testSharePictureKeepsItsActionsReadable` | Pass `65.6 s` | **Pass** `1155.8 s` (`17.6x`) | Yes | |
+| 6 | FirstMinute `testStartMyKitchenBuildsAKitchenWithARealPictureThatSurvivesRelaunch` | Fail `26.0 s`, line `203` | Fail `29.7 s`, line `297` (`startKitchen.waitForExistence(timeout: 20)`) | No | Same test fails on both, at different lines; the test file changed since the Mac run, so same assertion is not shown. |
+| 7 | KeptKitchen | Pass `25.7 s` | **Pass** `98.4 s` (`3.8x`) | Yes | |
+| 8 | KitchenScreen `testTheSummaryAndToolsUnderTheKitchen` | Pass `169.4 s` | Fail `75.4 s`, line `41` | No | `Lost connection to the application`: the app process ended mid-test. |
+| 9 | OcclusionGate | Pass `13.9 s` | **Pass** `35.5 s` (`2.5x`) | Yes | |
+| 10 | RailState `testFloorPlanPlacementCommitsOrExplainsRejection` | Pass `206.7 s` | Fail: `timed out after 1800 s` (session cap) | No | Passed in Round 2 on a GPU VM in `1023 s`; here the 30-minute cap hit. |
+| 11 | RailState `testVisibleCoreKitchenExportToFilesJourney` | Fail `59.5 s`, line `664` | Fail `193.4 s`, line `841` | Same kind | Both: the Files picker never exposes `Save` for the PDF. Line numbers differ because the test file changed since the Mac run. |
+| 12 | ScanRecovery | Pass `24.3 s` | **Pass** `92.2 s` (`3.8x`) | Yes | |
+| 13 | ShareQuickLook | Pass `49.3 s` | Fail `2.2 s` | No | `NSCocoaErrorDomain 513` writing the USDZ under `/tmp` (same cause as Round 2: the simulated `/private/tmp` is not writable). |
+
+**4 pass, 9 fail, against the Mac's 11 pass, 2 fail.** Counting a failure as "same as Mac" only where the failing assertion matches, tests 5, 7, 9 and 12 pass and test 11 fails the same way; the other 8 differ from the Mac. The goal "every UI test passes or fails like the Mac" is **not met**.
+
+Cold vs warm catalogue (the earlier hypothesis): `testTheFirstTapOnACabinetOffersItsEdits` was run on a cold simulator and again on a warm one, and both fail at line `22`, so the first-launch "Couldn't reach the catalog" screen was not the cause. The UI tests launch without `-mc-api-dev`, so a Debug simulator build calls `http://localhost:3000`, where nothing listens on a lane. With `LANE_API_PROXY` the same test passes line `22` and fails later (row 2).
+
+### 8.2 Unit suite, 8 shards on two lanes (`scripts/lane-shards.py`)
+
+Shards by suite, alphabetical, 27 suites each. A session is capped at `1800 s`; a test the cap cut off shows as `timed out after 1800 s` and is counted here as **not reached**, not as a code failure. Two simulators ran at once on each lane for part of the time (a third failed to boot, `no frame`), so slow tests overlap with other load.
+
+| Shard | Tests | Passed | Failed | Skipped | Not reached | Session |
+|---|---|---|---|---|---|---|
+| u1 | 195 | 195 | 0 | 0 | 0 | `656 s` |
+| u2 | 121 | 104 | 0 | 0 | 17 | cap hit |
+| u3 | 342 | 338 | 4 | 0 | 0 | `1175 s` |
+| u4 | 282 | 272 | 4 | 5 | 1 | cap hit |
+| u5 | `157` seen, **shard not finished** | 149 | 8 | 0 | rest of shard unknown | stopped at the VM-hour limit (`1870 s` and still running) |
+| u6 | 207 | 207 | 0 | 0 | 0 | `230 s` |
+| u7 | 197 | 196 | 1 | 0 | 0 | `743 s` |
+| u8 | 202 | 202 | 0 | 0 | 0 | `278 s` (a second run of u8 on the other lane: `201` passed, `1` failed) |
+| **Total** | `1703` seen | **`1663`** | **`17`** | `5` | `18` plus the unfinished tail of u5 | |
+
+The first pass counted `1375` tests; the shards add up to more (`1546` without u5), and the difference was not reconciled. **Coverage is not complete: u2's 17 and u4's 1 were never executed, and u5 was cut off.** Those need a re-run in smaller shards (`lane-shards.py` with `16` shards).
+
+`5` skipped tests are `KitchenAssistantModelEvaluationTests` (they skip themselves; they need the on-device model).
+
+No Mac unit run is held, so no failure below is marked "Mac fails it too". The classification is by repeat evidence on Linux:
+
+| Failure | Evidence | Reading |
+|---|---|---|
+| `PlanImportRuntimeTests.anImageOnlyPlanIsReadByOCR` (`180 s` limit), `PlanImportEvidenceDumpTests.dumpEvidence` (`300 s` limit) | Fails in the first pass, and again in u5 on both lanes | Linux only, deterministic: OCR does not finish in the limit under emulation |
+| `PlanImportSceneCommitTests.aFailedReadNeverLeaksIntoTheReadQueuedBehindIt` (`.readTimedOut`) | u5, queued behind the OCR read | Same cause as the OCR tests, likely |
+| `FinishFidelityTests` colour delta `5.61` vs `5.5` (`Dove White`) | Fails in the first pass and in u3 | Linux only, deterministic: software renderer colour differs slightly |
+| `StudioShareExperienceTests.designerRevealView...` offscreen colour count | Fails in the first pass and in one u8 run; passes in the other u8 run | Offscreen render; intermittent on Linux |
+| `FirstMinuteTests.aRunDrawsEachFurtherCardInTheStudioItPrepared` image difference `4.64` (limit `1`), `KitchenPaletteTests` x2 (grain, `isAuthoredFrontWarmed`), `OrbitCabinetVisibilityTests` (`opacityDiff <= 8`), `PhotoIslandTests` (`flow.stage == .result`) | One run each | Offscreen RealityKit render differs; Linux, not repeated |
+| `FirstKitchenTests` x2 (`20 s` limit took `215 s`), `KitchenDoctorTests` (`50 ms` limit took `55 s`), `ImportFlowTests` observer, `RustKernelStage2Tests` (`p50` `30.5 ms` vs `25 ms`) | One run each | Time budgets; the first three overshoot by `10x` to `1000x`, which means the test was stalled, not slow: suspected load from the second simulator, not proven |
+| `islandSwitch...`, `wallCabinetsSwitch...`, `hoodSwitch...UpdatesDesignScene...` (u5, `20` to `28 s`, `2` issues each) | One run, fail fast | Not examined |
+
+### 8.3 Cost (first pass)
 
 Billing is per second while a VM exists. Total VM time for this round: `~5.2 h` over `4` VMs (`2.33 h` + `1.58 h` + `1.27 h`, plus the image build, which runs against a stopped VM). At published `us-west4` rates (Spot `c3d-standard-8` `$0.0861/h`; `pd-balanced` `$0.11/GB-month`, so `150 GB` is `$0.0226/h`): **`~$0.11` per lane-hour** and `~$0.57` for the whole round. Billed while no lane exists: the machine image (`59.6 GB`, `~$3 to $3.5/month` at snapshot-storage rates) and the retained lab VM's `150 GB` disk (`~$16.50/month`). Retiring the lab disk in favour of the image saves `~$13/month`.
+
+### 8.4 Cost (second pass, 2 lanes from the image)
+
+`ios-lane-uia` and `ios-lane-unit`, Spot `c3d-standard-8`, each up `3.02 h` (created `22:57`, deleted `01:58` UTC): **`6.04` VM-hours** (`0.04 h` over the `6` limit, the time deletion took after u5 stopped), about `$0.66`. The limit was read as per pass (the first pass used `5.2 h` and is counted in 8.3). `0.9 h` of that was lost early to a bug that wrote an empty `lane.env` on the VM (fixed). All lane VMs and disks are deleted; one machine image remains.
