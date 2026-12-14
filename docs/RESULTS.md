@@ -373,7 +373,7 @@ The unexplained unit failures seen once (`FirstMinuteTests`, `KitchenPaletteTest
 
 ## 11. Round 7 (2026-12-14): the last unit suites, and the verdict for crews
 
-One lane, `0.93 VM-hours` (about `$0.10`), deleted at the end. Total across Rounds 5 to 7 on this commit: `2.85 + 0.93` plus Round 5's `4.0`; the VM-hour log of each round is kept with the run.
+One lane, `0.93 VM-hours` (about `$0.10`), deleted at the end. Total on this commit across Rounds 5 to 7: `4.0 + 2.85 + 0.93 = 7.78 VM-hours`.
 
 ### 11.1 Unit suites that were missing
 
