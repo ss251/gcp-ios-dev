@@ -249,3 +249,75 @@ Billing is per second while a VM exists. Total VM time for this round: `~5.2 h` 
 ### 8.4 Cost (second pass, 2 lanes from the image)
 
 `ios-lane-uia` and `ios-lane-unit`, Spot `c3d-standard-8`, each up `3.02 h` (created `22:57`, deleted `01:58` UTC): **`6.04` VM-hours** (`0.04 h` over the `6` limit, the time deletion took after u5 stopped), about `$0.66`. The limit was read as per pass (the first pass used `5.2 h` and is counted in 8.3). `0.9 h` of that was lost early to a bug that wrote an empty `lane.env` on the VM (fixed). All lane VMs and disks are deleted; one machine image remains.
+
+---
+
+## 9. Round 5 (2026-12-14): the same commit against the Macs' catalogue stand-in
+
+Same app commit (`main` at `98a0a5a6`), two fresh lanes, `4.0 VM-hours` in total (`ios-lane-uia` `2.00 h`, `ios-lane-unit` `2.00 h`, about `$0.44`), both deleted at the end. Mac results come from the app repo's CI on this commit: one green run whose smoke job ran the `10` core UI tests (all passed, `MC_CATALOG_UI=1`, `240 s` per-test allowance) and the full unit suite (`1863` tests, `1862` passed, `1` expected failure); the three nightly runs for this commit hold no UI results because their UI jobs failed before running any test.
+
+### 9.1 Which API the UI tests talk to
+
+The UI tests launch without `-mc-api-dev`, so a Debug simulator build calls `http://localhost:3000`. On the Macs that port is a shared stand-in (`GET /api/catalog/*` served from a disk cache filled from production, `POST` passed through, any other path `404`). Round 4's lane sent that port to the dev API. A lane now runs the same stand-in on `127.0.0.1:3000` (`LANE_SERVER_DIR` / `LANE_SERVER_CMD` / `LANE_SERVER_PORT`, see docs/LANES.md).
+
+Proof that the API choice mattered: against the dev API `CabinetEditUITests.testFourCabinetEditsAndUndoRestore` failed (`15 cabinets`, expected `14`) and `testTheFirstTapOnACabinetOffersItsEdits` failed (line `70`); against the stand-in both pass. The estimate tests, which also failed against the dev API, pass too. The `404`s on some catalogue finish codes (`ocean`, `kingka`, `coline`) are not caused by a proxy: production returns `404` for them as well (the stand-in log of this round: `450` answered, `1852` cache misses that production answered `404`, which the stand-in relays as `502`; the Macs' stand-in does the same).
+
+### 9.2 UI tests: 10 of 13 ran against the stand-in, 3 did not run
+
+Lane times are `5x` to `17x` the Mac's. `*` marks a test that ran while a second simulator was running on the lane (load average `16` to `48`), which can slow a test and move a timing assertion.
+
+| # | Test | Mac (this commit unless noted) | Lane, stand-in | Reading |
+|---|---|---|---|---|
+| 1 | CabinetEdit `testFourCabinetEditsAndUndoRestore` | Pass (CI) | **Pass** `1425 s` | Round 4's failure came from the dev API |
+| 2 | CabinetEdit `testTheFirstTapOnACabinetOffersItsEdits` | Pass `28 s` (Round 2 Mac) | **Pass** `94 s` | same |
+| 3 | Estimate `testAGuestSeesTheListPriceInGroups` | Pass (CI) | **Pass** `578 s` * | same |
+| 4 | Estimate `testASignedInEstimateLeadsWithTheTotal` | Pass `85 s` (Round 2 Mac) | **Pass** `965 s` | same |
+| 5 | Estimate `testSharePictureKeepsItsActionsReadable` | Pass `66 s` (Round 2 Mac) | not run | passed against the dev API in Round 4 (`1156 s`) |
+| 6 | FirstMinute `testStartMyKitchenBuildsAKitchenWithARealPictureThatSurvivesRelaunch` | Fail, line `203` (Round 2 Mac) | Fail `40.6 s`, line `297` | unexplained: `startKitchen.waitForExistence(timeout: 20)` (`FirstMinuteUITests.swift:297`) fails with the stand-in as with the dev API; the Mac result is from an older commit, so the lines cannot be compared |
+| 7 | KeptKitchen | Pass (CI) | **Pass** `334 s` * | |
+| 8 | KitchenScreen `testTheSummaryAndToolsUnderTheKitchen` | Pass `169 s` (Round 2 Mac) | Fail: `timed out after 1800 s` | unexplained: against the dev API it lost the app connection at line `41` after `75 s` |
+| 9 | OcclusionGate | Pass (CI) | **Pass** `249 s` * | |
+| 10 | ScanRecovery `testRoomResizeGestureDoesNotScrollThePlan` | Pass (CI) | Fail `113 s` * , `ScanRecoveryUITests.swift:124`: `79.3` not greater than `200.0` ("the target must be the canvas") | unexplained: passed against the dev API in Round 4 (`92 s`, no second simulator); not re-run alone |
+| 11 | RailState export to Files journey | Pass (CI) | not run | failed against the dev API in Round 4 at line `841` (the Files picker shows no `Save`); the Mac passes it on this commit, so that is a lane difference, not re-checked here |
+| 12 | RailState `testFloorPlanPlacementCommitsOrExplainsRejection` | Pass `207 s` (Round 2 Mac) | not run | hit the `1800 s` cap in Round 4 |
+| 13 | ShareQuickLook | Pass (CI) | Fail `1.2 s`, `NSCocoaErrorDomain 513` | proven: the USDZ is written under `/tmp`, and the simulated `/private/tmp` is not writable (same in Rounds 1 to 4); a lane difference |
+
+Totals: `6` pass, `4` fail, `3` not run. The not-run tests and the 3 extra smoke tests the Macs run (`testDesignFromScratch...`, `testKitchenToolsOpen...`, `testVisibleFloorPlanCommitJourney`) were cut by the VM-hour limit. Several UI tests take `10` to `25` minutes on a lane, so a session with more than one of them hits the `1800 s` cap: test 3 was first lost that way in a three-test session and passed on its own; test 8 hit the cap on its own.
+
+### 9.3 Unit suite: one suite per session, two simulators
+
+Round 4's cap hits came from one slow suite starving the rest of a shard's tests, not from the tests themselves: the `17` tests that were `timed out after 1800 s` in shard `u2` all pass when their suites run alone (for example `CabinetReorderTests` `3` of `3`, `CatalogSnapshotTests` `31` of `31`). Result across both rounds, by test identifier, taking each test's runs together:
+
+| Outcome | Tests |
+|---|---|
+| Passed in every run that completed | `1725` |
+| Failed in every run (`9`) or in some runs (`4`) | `13` |
+| Skipped (`KitchenAssistantModelEvaluationTests`, they skip themselves) | `5` |
+| Not completed (`KitchenAssistantToolLayerTests.anAdjacentMove...`: cut by the cap, then by the VM-hour limit) | `1` |
+| **Distinct test identifiers with a result** | **`1744`** |
+
+The Macs ran `1863` (parameterised tests count each argument; the lane counts one identifier). The gap of `119` is not fully reconciled: the photo suites (`PhotoFeaturesPlacementTests`, `PhotoFinishMatchTests`, `PhotoPositionsPlacementAndCameraTests`, `PhotoStudioTests`, `PhotoFlowUITests`, `OrbitCabinetVisibilityTests`, `PhotoIslandTests`, about `46` test functions) were not re-run in Round 5; Round 4 ran part of them in a shard that was cut off (`photoFlow...`, `orbitSweep...`, and three `...SwitchUpdatesDesignScene...` tests failed there, one run each, unexplained). Every other suite has a completed result.
+
+Every failure below passes on the Mac (CI run: `1862` passed, `1` expected failure), so each is a lane difference; the last column says what is proven.
+
+| Test | Lane runs | Class | Evidence |
+|---|---|---|---|
+| `PlanImportRuntimeTests.anImageOnlyPlanIsReadByOCR` | fails in `4` of `4` | Linux, proven cause | the app's own read gives up: `plan read failed after 98 s: That plan took too long to read` (OCR is too slow on the CPU simulator) |
+| `PlanImportSceneCommitTests.aFailedReadNeverLeaksIntoTheReadQueuedBehindIt` | fails `2` of `2` | Linux, same cause | `.readTimedOut`, queued behind the OCR read |
+| `PlanImportEvidenceDumpTests.dumpEvidence` | fails `3`, passes `1` | timing | `300 s` limit exceeded in the failing runs |
+| `FinishFidelityTests.testEachFinishReadsAsItsSupplierPhotograph` | fails `2` of `2` | Linux, deterministic | colour distance `5.61` vs limit `5.5` (software renderer) |
+| `ImportFlowTests.mckitPresentationObserverWaitsPast1500msUntilReady` | fails `2` of `2` | Linux, cause not proven | `Expectation failed: settled`, also when run with only `5` tests |
+| `RustKernelStage2Tests.measureStage2RustVsJSCTimings` | fails `2` of `2` | Linux speed | `sessionReorder.p50Ms` `30.5`, `27.7` vs limit `25` |
+| `KitchenDoctorTests.evaluatesAllStandardsOffMainUnderBudget...` | fails `2`, passes `1` | timing | limit `50 ms`; took `55 s` under load, `4.9 s` on its own, passed once; always far over on this CPU |
+| `FirstKitchenTests` x2 (`20 s` limit) | failed once at `215 s`, pass `2` of `2` when re-run | timing | proven by the re-run alone: the one failure was load |
+| `StudioShareExperienceTests.designerRevealView...` | fails `2`, passes `1` (two runs of the same shard) | intermittent render | offscreen colour count |
+| `FirstMinuteTests.aRunDrawsEachFurtherCardInTheStudioItPrepared` | fails `1` | unexplained | image difference `4.64` vs limit `1` |
+| `KitchenPaletteTests` x2 (`aRailsSurfaceTurnsWithItsGrain`, `studioViewWarms...`) | fail `1` each | unexplained | one run; render checks |
+| `CatalogRunBreakTests.theTypedRoomTakesEachFinishOnItsOwnSeed(layout:)` | crashes `1` | unexplained | `Crash: MagicCabinet at ...`, one run, not re-run |
+| `KitchenAssistantToolLayerTests.anAdjacentMove...` | never completed | not run | cut by the cap, then by the limit |
+
+### 9.4 Lessons for running lanes
+
+- A simulator booted for a one-off job stays up and holds `3` to `4 GB` of memory and a `darlingserver`; after `6` of them the host refused new boots (`host limit reached: load 48, 1.7 GB free`, `X86SIM_MAX_LOAD` / `X86SIM_MIN_FREE_MEM`). Kill a finished job's simulator, or reuse the one phone.
+- Two simulators on a lane worked; more make every test slower and move timing assertions. Run timing checks with nothing else on the lane.
+- Test ids with `()` need `\(\)` through `lane.sh test` (the arguments go through a remote shell).

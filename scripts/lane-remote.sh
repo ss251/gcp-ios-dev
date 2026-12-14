@@ -33,6 +33,8 @@ LANE_LAUNCH_ARGS="${LANE_LAUNCH_ARGS:-}"
 WALK_READY_REGEX="${WALK_READY_REGEX:-}"
 WALK_RETRY_REGEX="${WALK_RETRY_REGEX:-}"
 LANE_API_PROXY="${LANE_API_PROXY:-}"
+LANE_SERVER_CMD="${LANE_SERVER_CMD:-}"
+LANE_SERVER_PORT="${LANE_SERVER_PORT:-3000}"
 OVERLAY_DIR="${OVERLAY_DIR:-$HOME/lab-overlay}"
 WALK_POLL_SECS="${WALK_POLL_SECS:-30}"
 WALK_MAX_SECS="${WALK_MAX_SECS:-480}"
@@ -80,6 +82,14 @@ ensure_tools() {
 }
 
 ensure_api_proxy() {
+    if [[ -n "$LANE_SERVER_CMD" ]]; then
+        ss -Hltn "sport = :${LANE_SERVER_PORT}" | grep -q . && return 0
+        (cd "$LANE_DIR/server" && setsid nohup bash -c "$LANE_SERVER_CMD" >"$LANE_DIR/out/api-server.log" 2>&1 </dev/null &)
+        sleep 3
+        ss -Hltn "sport = :${LANE_SERVER_PORT}" | grep -q . || { echo "Error: LANE_SERVER_CMD did not open :${LANE_SERVER_PORT}" >&2; exit 1; }
+        echo "api server on 127.0.0.1:${LANE_SERVER_PORT}: ${LANE_SERVER_CMD}"
+        return 0
+    fi
     [[ -n "$LANE_API_PROXY" ]] || return 0
     local port="${LANE_API_PROXY%%=*}" upstream="${LANE_API_PROXY#*=}"
     if ss -Hltn "sport = :${port}" | grep -q .; then

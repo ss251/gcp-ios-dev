@@ -21,3 +21,6 @@ scripts/lane.sh down <lane>                  # DELETE the VM and disk (default);
 8. UI tests that call a dev API on `localhost` get nothing on a lane: set `LANE_API_PROXY=<port>=<https://upstream>` and the lane runs `scripts/lane-proxy.py` on `127.0.0.1:<port>` for the test session (log in `out/api-proxy.log`).
 9. `lane.sh up` and `lane.sh down` both refuse a VM name that does not start with `LANE_REQUIRED_PREFIX` (default `ios-`), so they cannot touch another VM in the project.
 10. No test is skipped by default. `SKIP_TESTING` is only for a private config, with the reason written next to it. Known Linux differences are listed per test in docs/RESULTS.md section 8; UI tests run 3 to 17 times slower than a Mac.
+11. To give UI tests the catalogue stand-in the Macs use on `127.0.0.1:3000`, put the stand-in script and its cache in a folder, then set `LANE_SERVER_DIR=<folder>`, `LANE_SERVER_CMD="python3 catalog-stub.py"` and `LANE_SERVER_PORT=3000`. `up` copies the folder to the lane; the test step starts the command in it if the port is free (log in `out/api-server.log`). Use this instead of `LANE_API_PROXY` when a Mac stand-in exists.
+12. Keep one simulator per lane unless a job needs two; a finished job's extra simulator must be stopped (it holds `3` to `4 GB`). Test ids containing `()` need `\(\)`.
+

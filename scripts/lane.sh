@@ -32,6 +32,7 @@ MACHINE_IMAGE="${MACHINE_IMAGE:-}"
 APP_REPO="${APP_REPO:-$PWD}"
 LANE_EXTRA_PATHS="${LANE_EXTRA_PATHS:-}"
 LANE_PREP_SCRIPT="${LANE_PREP_SCRIPT:-}"
+LANE_SERVER_DIR="${LANE_SERVER_DIR:-}"
 LANE_VM_PREFIX="${LANE_VM_PREFIX:-ios-lane-}"
 LANE_LABEL="ios-lane"
 LANE_REQUIRED_PREFIX="${LANE_REQUIRED_PREFIX:-ios-}"
@@ -174,6 +175,12 @@ push_remote_scripts() {
     tar -C "$SCRIPT_DIR/.." --exclude=scripts/lane.env -cz scripts | gcloud compute ssh "${LANE_SSH_USER}@${vm}" \
         --project="$PROJECT_ID" --zone="$LANE_ZONE" --tunnel-through-iap --strict-host-key-checking=no --quiet \
         --command="set -e; mkdir -p \$HOME/gcp-ios-dev \$HOME/lanes/${lane}; tar -xzf - -C \$HOME/gcp-ios-dev; printf '%s\\n' $(printf %q "$(lane_env_exports)") > \$HOME/lanes/${lane}/lane.env; rm -f \$HOME/lanes/${lane}/prep-hook.sh"
+    if [[ -n "$LANE_SERVER_DIR" ]]; then
+        [[ -d "$LANE_SERVER_DIR" ]] || die "LANE_SERVER_DIR=${LANE_SERVER_DIR} not found"
+        tar -C "$LANE_SERVER_DIR" -cz . | gcloud compute ssh "${LANE_SSH_USER}@${vm}" \
+            --project="$PROJECT_ID" --zone="$LANE_ZONE" --tunnel-through-iap --strict-host-key-checking=no --quiet \
+            --command="rm -rf \$HOME/lanes/${lane}/server; mkdir -p \$HOME/lanes/${lane}/server; tar -xzf - -C \$HOME/lanes/${lane}/server"
+    fi
     if [[ -n "$LANE_PREP_SCRIPT" ]]; then
         [[ -f "$LANE_PREP_SCRIPT" ]] || die "LANE_PREP_SCRIPT=${LANE_PREP_SCRIPT} not found"
         gcloud compute ssh "${LANE_SSH_USER}@${vm}" \
@@ -184,7 +191,7 @@ push_remote_scripts() {
 
 lane_env_exports() {
     local k
-    for k in APP_PROJECT APP_WORKSPACE APP_SCHEME BUNDLE_ID LANE_LAUNCH_ARGS WALK_MAX_SECS WALK_MIN_COLORS WALK_SEED_CMD WALK_READY_REGEX WALK_RETRY_REGEX LANE_API_PROXY OVERLAY_DIR \
+    for k in APP_PROJECT APP_WORKSPACE APP_SCHEME BUNDLE_ID LANE_LAUNCH_ARGS WALK_MAX_SECS WALK_MIN_COLORS WALK_SEED_CMD WALK_READY_REGEX WALK_RETRY_REGEX LANE_API_PROXY LANE_SERVER_CMD LANE_SERVER_PORT OVERLAY_DIR \
         BUILD_BACKEND LM_ENABLE_LINK_GENERATION GPU_MODE DEVICE_MODEL TEST_ONLY SKIP_TESTING; do
         if [[ -n "${!k:-}" ]]; then
             printf 'export %s=%q; ' "$k" "${!k}"
