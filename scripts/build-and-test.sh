@@ -38,60 +38,78 @@ GPU_MODE="${GPU_MODE:-auto}" # auto (uses discrete GPU when present) or cpu
 BUILD_BACKEND="${BUILD_BACKEND:-sweetpad}" # sweetpad | x86sim-xcodebuild | xtool
 LM_ENABLE_LINK_GENERATION="${LM_ENABLE_LINK_GENERATION:-NO}"
 SKIP_TESTING="${SKIP_TESTING:-}"
+STAGE="${STAGE:-all}" # all | build (stop after build) | sim (boot simulator only) | test (skip build)
 
 mkdir -p "$OUT_DIR"
 
-BUILD_SETTINGS=("LM_ENABLE_LINK_GENERATION=${LM_ENABLE_LINK_GENERATION}")
-
-case "$BUILD_BACKEND" in
-    sweetpad)
-        CONTAINER_ARGS=(--project "$APP_PROJECT")
-        if [[ -n "$APP_WORKSPACE" ]]; then
-            CONTAINER_ARGS=(--workspace "$APP_WORKSPACE")
-        fi
-        # Do NOT pass CODE_SIGNING_ALLOWED=NO if the app uses Keychain/Security entitlements:
-        # SweetPad ad-hoc signs simulator binaries with application-identifier when omitted.
-        sweetpad -C "$REPO_DIR" test build \
-            "${CONTAINER_ARGS[@]}" \
-            --scheme "$APP_SCHEME" \
-            --configuration Debug \
-            --destination 'generic/platform=iOS Simulator,arch=arm64' \
-            --json --non-interactive -- \
-            -derivedDataPath "$DERIVED_DATA_DIR" \
-            "${BUILD_SETTINGS[@]}"
-        ;;
-    x86sim-xcodebuild)
-        CONTAINER_ARGS=(-project "$APP_PROJECT")
-        if [[ -n "$APP_WORKSPACE" ]]; then
-            CONTAINER_ARGS=(-workspace "$APP_WORKSPACE")
-        fi
-        (
-            cd "$REPO_DIR"
-            run_x86sim tool xcodebuild \
-                "${CONTAINER_ARGS[@]}" \
-                -scheme "$APP_SCHEME" \
-                -configuration Debug \
-                -destination 'generic/platform=iOS Simulator' \
-                -derivedDataPath "$DERIVED_DATA_DIR" \
-                build-for-testing \
-                "${BUILD_SETTINGS[@]}"
-        )
-        ;;
-    xtool)
-        XTOOL_BIN="${XTOOL_BIN:-$(command -v xtool || echo "$HOME/.local/bin/xtool")}"
-        [[ -x "$XTOOL_BIN" ]] || {
-            echo "Error: xtool binary not found (run setup-sweetpad-x86sim.sh with INSTALL_XTOOL=1)" >&2
-            exit 1
-        }
-        if [[ -f "${REPO_DIR}/xtool.yml" ]]; then
-            (cd "$REPO_DIR" && "$XTOOL_BIN" dev build --triple arm64-apple-ios-simulator)
-        fi
-        ;;
+case "$STAGE" in
+    all | build | sim | test) ;;
     *)
-        echo "Error: unsupported BUILD_BACKEND=${BUILD_BACKEND} (expected: sweetpad | x86sim-xcodebuild | xtool)" >&2
+        echo "Error: unsupported STAGE=${STAGE} (expected: all | build | sim | test)" >&2
         exit 1
         ;;
 esac
+
+BUILD_SETTINGS=("LM_ENABLE_LINK_GENERATION=${LM_ENABLE_LINK_GENERATION}")
+
+build_app() {
+    case "$BUILD_BACKEND" in
+        sweetpad)
+            CONTAINER_ARGS=(--project "$APP_PROJECT")
+            if [[ -n "$APP_WORKSPACE" ]]; then
+                CONTAINER_ARGS=(--workspace "$APP_WORKSPACE")
+            fi
+            # Do NOT pass CODE_SIGNING_ALLOWED=NO if the app uses Keychain/Security entitlements:
+            # SweetPad ad-hoc signs simulator binaries with application-identifier when omitted.
+            sweetpad -C "$REPO_DIR" test build \
+                "${CONTAINER_ARGS[@]}" \
+                --scheme "$APP_SCHEME" \
+                --configuration Debug \
+                --destination 'generic/platform=iOS Simulator,arch=arm64' \
+                --json --non-interactive -- \
+                -derivedDataPath "$DERIVED_DATA_DIR" \
+                "${BUILD_SETTINGS[@]}"
+            ;;
+        x86sim-xcodebuild)
+            CONTAINER_ARGS=(-project "$APP_PROJECT")
+            if [[ -n "$APP_WORKSPACE" ]]; then
+                CONTAINER_ARGS=(-workspace "$APP_WORKSPACE")
+            fi
+            (
+                cd "$REPO_DIR"
+                run_x86sim tool xcodebuild \
+                    "${CONTAINER_ARGS[@]}" \
+                    -scheme "$APP_SCHEME" \
+                    -configuration Debug \
+                    -destination 'generic/platform=iOS Simulator' \
+                    -derivedDataPath "$DERIVED_DATA_DIR" \
+                    build-for-testing \
+                    "${BUILD_SETTINGS[@]}"
+            )
+            ;;
+        xtool)
+            XTOOL_BIN="${XTOOL_BIN:-$(command -v xtool || echo "$HOME/.local/bin/xtool")}"
+            [[ -x "$XTOOL_BIN" ]] || {
+                echo "Error: xtool binary not found (run setup-sweetpad-x86sim.sh with INSTALL_XTOOL=1)" >&2
+                exit 1
+            }
+            if [[ -f "${REPO_DIR}/xtool.yml" ]]; then
+                (cd "$REPO_DIR" && "$XTOOL_BIN" dev build --triple arm64-apple-ios-simulator)
+            fi
+            ;;
+        *)
+            echo "Error: unsupported BUILD_BACKEND=${BUILD_BACKEND} (expected: sweetpad | x86sim-xcodebuild | xtool)" >&2
+            exit 1
+            ;;
+    esac
+}
+
+if [[ "$STAGE" == "all" || "$STAGE" == "build" ]]; then
+    build_app
+fi
+if [[ "$STAGE" == "build" ]]; then
+    exit 0
+fi
 
 sim_ready() {
     local check_out line
@@ -136,6 +154,10 @@ if [[ "$sim_answered" != "true" ]]; then
     echo "Error: Simulator '${PHONE_NAME}' did not reach 'SpringBoard answers' within $((WAIT_READY_ATTEMPTS * WAIT_READY_SLEEP))s." >&2
     run_x86sim --phone "$PHONE_NAME" check || true
     exit 1
+fi
+
+if [[ "$STAGE" == "sim" ]]; then
+    exit 0
 fi
 
 ONLY_ARGS=()

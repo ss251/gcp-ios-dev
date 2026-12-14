@@ -7,12 +7,14 @@ ZONE="${2:-${ZONE:?Pass ZONE as arg 2 or set ZONE}}"
 PROJECT_ID="${3:-${PROJECT_ID:?Pass PROJECT_ID as arg 3 or set PROJECT_ID}}"
 WAIT_SSH_ATTEMPTS="${WAIT_SSH_ATTEMPTS:-18}"
 WAIT_SSH_SLEEP="${WAIT_SSH_SLEEP:-10}"
+SSH_USER="${SSH_USER:-}"
+TARGET="${SSH_USER:+${SSH_USER}@}${VM_NAME}"
 
 export CLOUDSDK_CORE_DISABLE_PROMPTS=1
 
 echo "=== Waiting for IAP SSH readiness on ${VM_NAME} (up to $((WAIT_SSH_ATTEMPTS * WAIT_SSH_SLEEP))s) ==="
 for ((i = 1; i <= WAIT_SSH_ATTEMPTS; i++)); do
-    if gcloud compute ssh "$VM_NAME" \
+    if gcloud compute ssh "$TARGET" \
         --project="$PROJECT_ID" \
         --zone="$ZONE" \
         --tunnel-through-iap \
