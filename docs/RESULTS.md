@@ -349,7 +349,7 @@ Same commit, two fresh lanes with the Macs' catalogue stand-in, `2.85 VM-hours` 
 | 15 | RailState `testKitchenToolsOpenTheirSheets...` (Mac smoke) | Pass (CI) | **Pass** `187 s` | |
 | 16 | RailState `testVisibleFloorPlanCommitJourney` (Mac smoke) | Pass (CI) | **Pass** `235 s` | |
 
-`11` of `16` pass; `5` fail (6, 8, 11, 12, 13). Of the `10` tests the Mac CI passed, `9` pass on the lane (the export journey does not).
+`11` of `16` pass; `5` fail (6, 8, 11, 12, 13). Of the `10` smoke tests the Mac CI passed, `8` pass on the lane (the export journey and ShareQuickLook do not).
 
 ### 10.2 Unit suites that were missing
 
@@ -368,3 +368,47 @@ The unexplained unit failures seen once (`FirstMinuteTests`, `KitchenPaletteTest
 
 - The Files picker and the `/tmp` write failures are tied to the simulator's userland, not to timing; the CPU renderer shows up as slow tests (`3x` to `17x`), not as wrong results.
 - Running a test alone mattered: ScanRecovery failed with a second simulator and passes without one.
+
+---
+
+## 11. Round 7 (2026-12-14): the last unit suites, and the verdict for crews
+
+One lane, `0.93 VM-hours` (about `$0.10`), deleted at the end. Total across Rounds 5 to 7 on this commit: `2.85 + 0.93` plus Round 5's `4.0`; the VM-hour log of each round is kept with the run.
+
+### 11.1 Unit suites that were missing
+
+| Suite | Result |
+|---|---|
+| `KitchenAssistantToolLayerTests` | `33` of `33` passed in `1718 s` (includes `anAdjacentMove...`, which had never completed) |
+| `PhotoIslandTests` | `4` passed, `1` failed: `photoFlowFromScratchBuildsIslandAndSyncsEditStateWhereasSmallMeasuredRoomRefusesCleanly` (`flow.stage == .result`, line `260`); it failed in Round 4 too, so it is consistent on the lane, cause not found |
+| `PhotoFeaturesPlacementTests`, `PhotoPositionsPlacementAndCameraTests`, `PhotoStudioTests`, `OrbitCabinetVisibilityTests` | `19` tests: `18` passed, `1` failed: `photoStudioShareItemExportsCleanPhotoAndKitchenCardPNGs` (`[CoreTransferable] Exporting the item failed for an unknown reason`, line `123`), one run, unexplained. `OrbitCabinetVisibilityTests` passed here after failing once in Round 4, so it is intermittent |
+| `PhotoFinishMatchTests` | cut off by the VM-hour limit: `8` of `22` seen passing (`0` failing) |
+| `CatalogRunBreakTests` (the `3` cases after the crashing one) | not run: my test ids matched no test (`Executed 0 tests`) |
+
+Mac ids still without a lane result: `17` (`PhotoFinishMatchTests` `14`, `CatalogRunBreakTests` `3`), so `1879` of `1896` have one. Reason: VM-hour limit, plus a wrong test id for the `CatalogRunBreakTests` cases (they need the `(layout:)` / `(layout:opening:)` forms and a run on their own, because the first case in that suite crashes the process).
+
+Not done (cap): the five single-run unit failures (`FirstMinuteTests` image diff, `KitchenPaletteTests` x2, `CatalogRunBreakTests` crash, `StudioShareExperienceTests`) were not re-run alone twice, so each stays "seen once, unexplained"; and no screenshot was taken at the failure point of `FirstMinute` line `297` or of the export journey line `841`.
+
+### 11.2 Two UI tests recorded as too slow for a lane session
+
+| Test | Mac | Lane |
+|---|---|---|
+| KitchenScreen `testTheSummaryAndToolsUnderTheKitchen` | `169 s` | not finished after `1800 s` alone, and not after `1624 s` of a `3600 s` limit |
+| RailState `testFloorPlanPlacementCommitsOrExplainsRejection` | `207 s` | not finished after `1800 s`, alone |
+
+### 11.3 Verdict for crews
+
+**Run on a lane** (Linux, no Mac, about `$0.11` per lane-hour):
+- Builds of the app and its test targets.
+- The unit suite: about `99%` of the Mac's ids have a result; `1879` of `1896`. Run one slow suite per session and give a heavy suite (photo, plan import, assistant) a session of its own; two simulators at a time are fine for unit tests.
+- Most UI tests: against the same catalogue stand-in the Macs use, one test per session with nothing else on the lane. `11` of the `16` UI tests pass, including every test that reads or edits the kitchen. Expect `3x` to `17x` the Mac's time.
+- Walks and screenshots of the running app.
+
+**Still needs a Mac:**
+- UI tests that touch the system: `ShareQuickLook` (the simulated `/tmp` is not writable) and the export-to-Files journey (the Files picker never appears).
+- UI tests that take more than 30 minutes on a lane: KitchenScreen and floor-plan placement.
+- The FirstMinute relaunch test (fails at line `297` on every lane run; the Mac's result for this commit is still missing).
+- Pixel and renderer checks (`FinishFidelityTests`, `KitchenPaletteTests`, `FirstMinuteTests` image diff, `StudioShareExperienceTests`, the photo export) and any test with a tight time limit (`RustKernelStage2Tests`, `KitchenDoctorTests`, the `KitchenEngineTests` golden resolve), which fail on the CPU renderer for speed or colour reasons.
+- OCR (`PlanImport*`): the app's own read gives up on a lane.
+- `.rkassets` compiles (`scripts/mac-prep.sh`) and motion or feel judgements.
+
